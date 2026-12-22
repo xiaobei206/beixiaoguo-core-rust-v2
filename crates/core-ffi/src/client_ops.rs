@@ -14,6 +14,8 @@ use core_playback::{
     V103PlaybackProfile, V103PlaybackProtocol, V103PlaybackTransport, V103TransportConfig,
     resolver::PlaybackProfile,
 };
+#[cfg(not(test))]
+use core_runtime::protocol::V103RegistrationEnvelopeEncoder;
 use core_runtime::protocol::catalog::{
     CatalogCategoryLandingOptions, CatalogDiscoverOptions, CatalogPersonWorksPage,
     CatalogRankRowsOptions, CatalogShortFilterOptions, CatalogShortRankOptions,
@@ -24,8 +26,6 @@ use core_runtime::protocol::{
     SigningInput, V103BuiltinSignatureBackend, V103CatalogProtocol, V103DeviceProtocol,
     V103Signer,
 };
-#[cfg(not(test))]
-use core_runtime::protocol::V103RegistrationEnvelopeEncoder;
 use core_runtime::{
     DeviceLifecycleAction, RuntimeError, SeriesBatchDeviceLifecycleHost,
     merge_allowlisted_guest_cookies,
@@ -84,8 +84,6 @@ impl SignatureBackend for FfiSignatureBackend {
         }
     }
 }
-
-
 
 fn map_service_error(error: core_runtime::services::ServiceError) -> ApiError {
     ApiError::new(error.code(), error.message())
@@ -757,13 +755,11 @@ impl Client {
         request: &HttpRequest,
     ) -> ApiResult<HttpResponse> {
         self.ensure_transport_available()?;
-        let family = V103Signer::<FfiSignatureBackend>::family_for_request(
-            &request.method,
-            &request.url,
-        )
-        .ok_or_else(|| {
-            ApiError::new("signature_invalid", "No signing family matches this route.")
-        })?;
+        let family =
+            V103Signer::<FfiSignatureBackend>::family_for_request(&request.method, &request.url)
+                .ok_or_else(|| {
+                    ApiError::new("signature_invalid", "No signing family matches this route.")
+                })?;
         let signer = V103Signer::new(self.signature_backend());
         self.runtime
             .execute_signed_request(&signer, request, profile, family)
