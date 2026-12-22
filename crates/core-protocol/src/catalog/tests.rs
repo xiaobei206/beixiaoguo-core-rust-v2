@@ -10,7 +10,7 @@ mod tests {
 
     fn fixture_device_profile() -> Result<DeviceProfile, serde_json::Error> {
         serde_json::from_str(include_str!(
-            "../../../fixtures/m3/registered_device_profile.json"
+            "../../../../fixtures/m3/registered_device_profile.json"
         ))
     }
     use std::sync::Arc;
@@ -31,28 +31,28 @@ mod tests {
                 .unwrap_or_default();
             let body = match path.as_str() {
                 "/novel/player/album_detail/v1/" => {
-                    include_bytes!("../../../fixtures/m3/catalog_album_response.json").to_vec()
+                    include_bytes!("../../../../fixtures/m3/catalog_album_response.json").to_vec()
                 }
                 "/reading/bookapi/search/tab/v" => {
-                    include_bytes!("../../../fixtures/m3/catalog_search_response.json").to_vec()
+                    include_bytes!("../../../../fixtures/m3/catalog_search_response.json").to_vec()
                 }
                 "/reading/bookapi/search/suggest/v1/" => {
-                    include_bytes!("../../../fixtures/m3/search_suggestions_response.json").to_vec()
+                    include_bytes!("../../../../fixtures/m3/search_suggestions_response.json").to_vec()
                 }
                 "/reading/bookapi/search/cue/v1/" => {
-                    include_bytes!("../../../fixtures/m3/search_cues_response.json").to_vec()
+                    include_bytes!("../../../../fixtures/m3/search_cues_response.json").to_vec()
                 }
                 "/reading/bookapi/plan/v1/" if request.url.contains("from=search_input_page") => {
-                    include_bytes!("../../../fixtures/m3/hot_search_response.json").to_vec()
+                    include_bytes!("../../../../fixtures/m3/hot_search_response.json").to_vec()
                 }
                 "/reading/bookapi/plan/v1/"
                     if request.url.contains("from=select_panel_recommend") =>
                 {
-                    include_bytes!("../../../fixtures/m3/series_recommendations_response.json")
+                    include_bytes!("../../../../fixtures/m3/series_recommendations_response.json")
                         .to_vec()
                 }
                 "/reading/bookapi/plan/v1/" => {
-                    include_bytes!("../../../fixtures/m3/series_seasons_response.json").to_vec()
+                    include_bytes!("../../../../fixtures/m3/series_seasons_response.json").to_vec()
                 }
                 _ => {
                     return Err(CoreError::new(
@@ -119,16 +119,16 @@ mod tests {
 
         let parsed = protocol.parse_album_response(
             200,
-            include_bytes!("../../../fixtures/m3/catalog_album_response.json"),
+            include_bytes!("../../../../fixtures/m3/catalog_album_response.json"),
             "7100000000000801",
         )?;
         let expected: CatalogAlbum = serde_json::from_slice(include_bytes!(
-            "../../../fixtures/m3/catalog_album_expected.json"
+            "../../../../fixtures/m3/catalog_album_expected.json"
         ))?;
         assert_eq!(parsed, expected);
 
         let envelope: serde_json::Value = serde_json::from_slice(include_bytes!(
-            "../../../fixtures/m3/catalog_album_response.json"
+            "../../../../fixtures/m3/catalog_album_response.json"
         ))?;
         let encoded_data = envelope["data"]["album_data"].to_string();
         let string_wrapped = serde_json::json!({"code":"0","data":{"album_data":encoded_data}});
@@ -140,7 +140,7 @@ mod tests {
 
         let fallback = protocol.parse_album_response(
             200,
-            include_bytes!("../../../fixtures/m3/catalog_album_fallback_response.json"),
+            include_bytes!("../../../../fixtures/m3/catalog_album_fallback_response.json"),
             "7100000000000801",
         )?;
         assert_eq!(fallback.seasons.len(), 1);
@@ -444,10 +444,10 @@ mod tests {
                 .ends_with("ts=1796382733&_rticket=1796382733456")
         );
 
-        let body = include_bytes!("../../../fixtures/m3/series_seasons_response.json");
+        let body = include_bytes!("../../../../fixtures/m3/series_seasons_response.json");
         let parsed = protocol.parse_series_seasons_response(200, body)?;
         let expected: Vec<super::CatalogAlbumSeason> = serde_json::from_slice(include_bytes!(
-            "../../../fixtures/m3/series_seasons_expected.json"
+            "../../../../fixtures/m3/series_seasons_expected.json"
         ))?;
         assert_eq!(parsed, expected);
         Ok(())
@@ -573,10 +573,10 @@ mod tests {
 
         let parsed = protocol.parse_series_recommendations_response(
             200,
-            include_bytes!("../../../fixtures/m3/series_recommendations_response.json"),
+            include_bytes!("../../../../fixtures/m3/series_recommendations_response.json"),
         )?;
         let expected: super::CatalogSeriesRecommendations = serde_json::from_slice(
-            include_bytes!("../../../fixtures/m3/series_recommendations_expected.json"),
+            include_bytes!("../../../../fixtures/m3/series_recommendations_expected.json"),
         )?;
         assert_eq!(parsed, expected);
         let fallback = protocol.parse_series_recommendations_response(
@@ -971,7 +971,7 @@ mod tests {
     fn new_releases_response_matches_go_fields_and_wire_integer_forms()
     -> Result<(), Box<dyn std::error::Error>> {
         let protocol = V103CatalogProtocol::default();
-        let body = include_bytes!("../../../fixtures/m3/new_releases_response.json");
+        let body = include_bytes!("../../../../fixtures/m3/new_releases_response.json");
         let (page, next_offset, session) = protocol.parse_new_releases_response(200, body)?;
         assert_eq!(page.date, "20261204");
         assert_eq!(page.dates, ["20261204", "20261205"]);
@@ -1001,7 +1001,7 @@ mod tests {
         assert_eq!(upcoming.publish_at.as_str(), "2026-12-04T21:33:20Z");
 
         let expected: serde_json::Value = serde_json::from_slice(include_bytes!(
-            "../../../fixtures/m3/new_releases_expected.json"
+            "../../../../fixtures/m3/new_releases_expected.json"
         ))?;
         assert_eq!(serde_json::to_value(page)?, expected);
         Ok(())
@@ -1917,19 +1917,19 @@ mod category_tests {
         let protocol = V103CatalogProtocol::default();
         let front = protocol.parse_category_front_response(
             200,
-            include_bytes!("../../../fixtures/m3/category_front_response.json"),
+            include_bytes!("../../../../fixtures/m3/category_front_response.json"),
         )?;
         let front_expected: serde_json::Value = serde_json::from_slice(include_bytes!(
-            "../../../fixtures/m3/category_front_expected.json"
+            "../../../../fixtures/m3/category_front_expected.json"
         ))?;
         assert_eq!(serde_json::to_value(front)?, front_expected);
 
         let (landing, offset) = protocol.parse_category_landing_response(
             200,
-            include_bytes!("../../../fixtures/m3/category_landing_response.json"),
+            include_bytes!("../../../../fixtures/m3/category_landing_response.json"),
         )?;
         let landing_expected: serde_json::Value = serde_json::from_slice(include_bytes!(
-            "../../../fixtures/m3/category_landing_expected.json"
+            "../../../../fixtures/m3/category_landing_expected.json"
         ))?;
         assert_eq!(offset, 20);
         assert_eq!(serde_json::to_value(landing)?, landing_expected);
@@ -2959,11 +2959,11 @@ mod discover_tests {
         let channel = protocol.resolve_discover_channel("推荐")?;
         let tab = protocol.parse_discover_tab_response(
             200,
-            include_bytes!("../../../fixtures/m3/discover_tab_response.json"),
+            include_bytes!("../../../../fixtures/m3/discover_tab_response.json"),
             &channel,
         )?;
         let expected_tab: serde_json::Value = serde_json::from_slice(include_bytes!(
-            "../../../fixtures/m3/discover_tab_expected.json"
+            "../../../../fixtures/m3/discover_tab_expected.json"
         ))?;
         assert_eq!(serde_json::to_value(&tab)?, expected_tab);
         assert_eq!(tab.items.len(), 1);
@@ -2982,10 +2982,10 @@ mod discover_tests {
 
         let change = protocol.parse_discover_cell_change_response(
             200,
-            include_bytes!("../../../fixtures/m3/discover_change_response.json"),
+            include_bytes!("../../../../fixtures/m3/discover_change_response.json"),
         )?;
         let expected_change: serde_json::Value = serde_json::from_slice(include_bytes!(
-            "../../../fixtures/m3/discover_change_expected.json"
+            "../../../../fixtures/m3/discover_change_expected.json"
         ))?;
         assert_eq!(serde_json::to_value(&change)?, expected_change);
         assert_eq!(change.items.len(), 2);
@@ -2996,10 +2996,10 @@ mod discover_tests {
 
         let last = protocol.parse_discover_cell_change_response(
             200,
-            include_bytes!("../../../fixtures/m3/discover_last_response.json"),
+            include_bytes!("../../../../fixtures/m3/discover_last_response.json"),
         )?;
         let expected_last: serde_json::Value = serde_json::from_slice(include_bytes!(
-            "../../../fixtures/m3/discover_last_expected.json"
+            "../../../../fixtures/m3/discover_last_expected.json"
         ))?;
         assert_eq!(serde_json::to_value(last)?, expected_last);
         Ok(())
@@ -3228,7 +3228,7 @@ mod short_rank_limit_tests {
     fn accepts_thirty_one_rank_boards_across_six_realistic_categories()
     -> Result<(), Box<dyn std::error::Error>> {
         let mut body: Value = serde_json::from_slice(include_bytes!(
-            "../../../fixtures/m3/short_rank_work_response.json"
+            "../../../../fixtures/m3/short_rank_work_response.json"
         ))?;
         let board_counts = [9usize, 2, 5, 7, 7, 1];
         let groups = board_counts
@@ -3392,21 +3392,21 @@ mod rank_tests {
         let protocol = V103CatalogProtocol::default();
         let groups = protocol.parse_rank_groups_response(
             200,
-            include_bytes!("../../../fixtures/m3/rank_groups_response.json"),
+            include_bytes!("../../../../fixtures/m3/rank_groups_response.json"),
         )?;
         let expected_groups: serde_json::Value = serde_json::from_slice(include_bytes!(
-            "../../../fixtures/m3/rank_groups_expected.json"
+            "../../../../fixtures/m3/rank_groups_expected.json"
         ))?;
         assert_eq!(serde_json::to_value(&groups)?, expected_groups);
         assert_eq!(groups.len(), 2);
 
         let page = protocol.parse_rank_rows_response(
             200,
-            include_bytes!("../../../fixtures/m3/rank_rows_response.json"),
+            include_bytes!("../../../../fixtures/m3/rank_rows_response.json"),
             0,
         )?;
         let expected_page: serde_json::Value = serde_json::from_slice(include_bytes!(
-            "../../../fixtures/m3/rank_rows_expected.json"
+            "../../../../fixtures/m3/rank_rows_expected.json"
         ))?;
         assert_eq!(serde_json::to_value(&page)?, expected_page);
         assert_eq!(page.items[0].rank, 1);
@@ -3415,11 +3415,11 @@ mod rank_tests {
 
         let last = protocol.parse_rank_rows_response(
             200,
-            include_bytes!("../../../fixtures/m3/rank_rows_last_response.json"),
+            include_bytes!("../../../../fixtures/m3/rank_rows_last_response.json"),
             20,
         )?;
         let expected_last: serde_json::Value = serde_json::from_slice(include_bytes!(
-            "../../../fixtures/m3/rank_rows_last_expected.json"
+            "../../../../fixtures/m3/rank_rows_last_expected.json"
         ))?;
         assert_eq!(serde_json::to_value(&last)?, expected_last);
         assert_eq!(last.next_offset, 0);
@@ -3431,11 +3431,11 @@ mod rank_tests {
 
         let empty = protocol.parse_rank_rows_response(
             200,
-            include_bytes!("../../../fixtures/m3/rank_rows_empty_response.json"),
+            include_bytes!("../../../../fixtures/m3/rank_rows_empty_response.json"),
             0,
         )?;
         let expected_empty: serde_json::Value = serde_json::from_slice(include_bytes!(
-            "../../../fixtures/m3/rank_rows_empty_expected.json"
+            "../../../../fixtures/m3/rank_rows_empty_expected.json"
         ))?;
         assert_eq!(serde_json::to_value(&empty)?, expected_empty);
         assert!(empty.items.is_empty());
