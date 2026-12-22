@@ -722,6 +722,7 @@ mod tests {
     use std::io::{BufRead, BufReader, Cursor, Read, Write};
     use std::net::TcpStream;
     use std::thread;
+    use std::time::Duration;
 
     struct SmallSource;
 
