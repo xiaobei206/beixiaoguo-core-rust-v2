@@ -2712,8 +2712,7 @@ mod tests {
     }
 
     #[test]
-    fn mobile_sign_v3_keeps_timestamp_fields_aligned_across_second_boundary(
-    ) -> Result<(), Box<dyn std::error::Error>> {
+    fn v3_ticket_ts_aligned() -> Result<(), Box<dyn std::error::Error>> {
         let now = 1_800_000_000_999i64;
         let base_pairs = vec![
             ("aid".to_owned(), "1233".to_owned()),
@@ -2733,9 +2732,7 @@ mod tests {
                 None,
                 Some(test_v3_entropy()),
             )
-            .map_err(|error| {
-                std::io::Error::other(format!("v3 signature failed: {error:?}"))
-            })?;
+            .map_err(|error| std::io::Error::other(format!("v3 signature failed: {error:?}")))?;
             let ticket = query_value(&query, "_rticket").parse::<u64>()?;
             let query_ts = query_value(&query, "ts").parse::<u64>()?;
             assert_eq!(query_ts, ticket / 1000);
@@ -2764,8 +2761,7 @@ mod tests {
     }
 
     #[test]
-    fn playback_v5_keeps_timestamp_fields_aligned_across_second_boundary(
-    ) -> Result<(), Box<dyn std::error::Error>> {
+    fn v5_ticket_ts_aligned() -> Result<(), Box<dyn std::error::Error>> {
         let now = 1_800_000_000_999i64;
         let state = PlaybackV5State {
             started: 1_799_999_000_000,
@@ -2781,10 +2777,11 @@ mod tests {
                 ("test_salt".to_owned(), salt.to_string()),
             ];
             let (query, headers) =
-                sign_playback_v5(&state, &pairs, now, None, Some(test_v3_entropy()))
-                    .map_err(|error| {
+                sign_playback_v5(&state, &pairs, now, None, Some(test_v3_entropy())).map_err(
+                    |error| {
                         std::io::Error::other(format!("playback v5 signature failed: {error:?}"))
-                    })?;
+                    },
+                )?;
             let ticket = query_value(&query, "_rticket").parse::<u64>()?;
             assert_eq!(
                 headers
