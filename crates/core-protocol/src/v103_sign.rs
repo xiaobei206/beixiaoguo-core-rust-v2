@@ -2731,16 +2731,23 @@ mod tests {
                 "99.9.9",
                 None,
                 Some(test_v3_entropy()),
-            ).expect("v3 signature should be generated");
-            let ticket = query_value(&query, "_rticket").parse::<u64>().expect("ticket");
+            )
+            .expect("v3 signature should be generated");
+            let ticket = query_value(&query, "_rticket")
+                .parse::<u64>()
+                .expect("ticket");
             let query_ts = query_value(&query, "ts").parse::<u64>().expect("ts");
             assert_eq!(query_ts, ticket / 1000);
             assert_eq!(
-                headers.get("x-khronos").and_then(|value| value.parse::<u64>().ok()),
+                headers
+                    .get("x-khronos")
+                    .and_then(|value| value.parse::<u64>().ok()),
                 Some(ticket / 1000)
             );
             assert_eq!(
-                headers.get("x-ss-req-ticket").and_then(|value| value.parse::<u64>().ok()),
+                headers
+                    .get("x-ss-req-ticket")
+                    .and_then(|value| value.parse::<u64>().ok()),
                 Some(ticket)
             );
             if ticket / 1000 > (now as u64 / 1000) {
@@ -2748,7 +2755,10 @@ mod tests {
                 break;
             }
         }
-        assert!(observed_crossing, "test inputs must force a cross-second ticket");
+        assert!(
+            observed_crossing,
+            "test inputs must force a cross-second ticket"
+        );
     }
 
     #[test]
@@ -2767,16 +2777,22 @@ mod tests {
                 ("_rticket".to_owned(), now.to_string()),
                 ("test_salt".to_owned(), salt.to_string()),
             ];
-            let (query, headers) = sign_playback_v5(
-                &state, &pairs, now, None, Some(test_v3_entropy()),
-            ).expect("playback v5 signature should be generated");
-            let ticket = query_value(&query, "_rticket").parse::<u64>().expect("ticket");
+            let (query, headers) =
+                sign_playback_v5(&state, &pairs, now, None, Some(test_v3_entropy()))
+                    .expect("playback v5 signature should be generated");
+            let ticket = query_value(&query, "_rticket")
+                .parse::<u64>()
+                .expect("ticket");
             assert_eq!(
-                headers.get("x-khronos").and_then(|value| value.parse::<u64>().ok()),
+                headers
+                    .get("x-khronos")
+                    .and_then(|value| value.parse::<u64>().ok()),
                 Some(ticket / 1000)
             );
             assert_eq!(
-                headers.get("x-ss-req-ticket").and_then(|value| value.parse::<u64>().ok()),
+                headers
+                    .get("x-ss-req-ticket")
+                    .and_then(|value| value.parse::<u64>().ok()),
                 Some(ticket)
             );
             if ticket / 1000 > (now as u64 / 1000) {
@@ -2784,7 +2800,10 @@ mod tests {
                 break;
             }
         }
-        assert!(observed_crossing, "test inputs must force a cross-second ticket");
+        assert!(
+            observed_crossing,
+            "test inputs must force a cross-second ticket"
+        );
     }
 
     #[test]
