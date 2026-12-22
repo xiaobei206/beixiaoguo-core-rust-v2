@@ -13,9 +13,9 @@ use crate::{
 };
 use aes::Aes128;
 use aes::cipher::KeyInit;
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::io::{self, BufReader, Read, Seek, SeekFrom};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use zeroize::Zeroizing;
 
 const MAX_METADATA_BOX_BYTES: usize = 64 * 1024 * 1024;
@@ -27,6 +27,8 @@ const INDEX_BUFFER_BYTES: usize = 64 * 1024;
 const STREAM_BUFFER_BYTES: usize = 512 * 1024;
 const MAX_SAMPLE_SIZE: u64 = 32 * 1024 * 1024;
 const MAX_SAMPLE_COUNT: usize = crate::mp4_cenc::MAX_CENC_SAMPLES;
+const MAX_LAZY_CACHE_FRAGMENTS: usize = 128;
+const MAX_LAZY_CACHE_BYTES: usize = 64 * 1024 * 1024;
 
 #[derive(Clone, Debug)]
 struct EncryptedSample {
@@ -131,6 +133,37 @@ pub struct CencMp4IndexSummary {
     pub first_sample_size: Option<u64>,
 }
 
+#[derive(Clone, Debug)]
+struct CachedFragmentIndex {
+    samples: Vec<EncryptedSample>,
+    metadata_patches: Vec<MetadataPatch>,
+    cache_bytes: usize,
+}
+
+#[derive(Clone, Debug)]
+struct LazyFragmentDescriptor {
+    offset: u64,
+    header: BoxHeader,
+    media_ranges: Vec<std::ops::Range<u64>>,
+    complete: bool,
+    cached: Option<CachedFragmentIndex>,
+}
+
+#[derive(Debug)]
+struct LazyFragmentState {
+    scan_cursor: u64,
+    top_level_count: usize,
+    media_ranges: Vec<std::ops::Range<u64>>,
+    top_level_pssh_offsets: Vec<u64>,
+    fragments: Vec<LazyFragmentDescriptor>,
+    current_fragment: Option<usize>,
+    cache_order: VecDeque<usize>,
+    cache_bytes: usize,
+    reached_eof: bool,
+    tracks: Arc<HashMap<u32, TrackInfo>>,
+    has_protected_tracks: bool,
+}
+
 /// Key-free immutable CENC sample index reusable across concurrent Range readers.
 #[derive(Clone, Debug)]
 pub struct CencMp4Index {
@@ -138,6 +171,7 @@ pub struct CencMp4Index {
     samples: Vec<EncryptedSample>,
     metadata_patches: Vec<MetadataPatch>,
     has_protected_tracks: bool,
+    lazy_fragments: Option<Arc<Mutex<LazyFragmentState>>>,
 }
 
 impl CencMp4Index {
@@ -149,6 +183,83 @@ impl CencMp4Index {
     /// This constructor is intended for clear-media metadata normalization.
     pub fn build_for_media<R: Read + Seek>(source: R) -> Result<Self, MediaError> {
         Self::build_internal(source, true)
+    }
+
+    /// Builds the initialization metadata for fragmented MP4 without reading each
+    /// fragment payload. Requested byte ranges resolve only the fragments they touch.
+    /// Non-fragmented/progressive MP4 falls back to the complete compatibility index.
+    pub fn build_lazy<R: Read + Seek>(mut source: R) -> Result<Self, MediaError> {
+        let file_length = source.seek(SeekFrom::End(0))?;
+        if file_length < 8 {
+            return Err(MediaError::InvalidBox("media source is too short for MP4"));
+        }
+        let (metadata, scan_cursor, top_level_count, moof_before_moov) =
+            scan_lazy_top_level_metadata(&mut source, file_length)?;
+        let moov_tree = parse_box_tree(
+            &metadata.moov_bytes,
+            &MediaLimits {
+                max_source_bytes: MAX_METADATA_BOX_BYTES,
+                ..MediaLimits::default()
+            },
+        )?;
+        if moov_tree.len() != 1 || moov_tree[0].kind != *b"moov" {
+            return Err(MediaError::InvalidBox("expected one moov box"));
+        }
+        let has_mvex = moov_tree[0]
+            .children
+            .iter()
+            .any(|child| child.kind == *b"mvex");
+        let parsed = parse_movie_metadata(
+            &mut source,
+            &metadata.moov_bytes,
+            &moov_tree[0],
+            metadata.moov_offset,
+            file_length,
+        )?;
+        let has_protected_tracks = parsed
+            .tracks
+            .values()
+            .any(|track| track.protection.is_some() || track.has_encrypted_entry);
+
+        // Preserve the old, fully validated index for classic MP4, hybrid files,
+        // and init segments without a following media fragment.
+        if moof_before_moov
+            || !has_mvex
+            || !has_protected_tracks
+            || !parsed.samples.is_empty()
+            || scan_cursor >= file_length
+        {
+            source.seek(SeekFrom::Start(0))?;
+            return Self::build_internal(source, false);
+        }
+
+        let mut metadata_patches = Vec::new();
+        for &pssh_offset in &metadata.top_level_pssh_offsets {
+            push_absolute_box_type_patch(&mut metadata_patches, pssh_offset, *b"free")?;
+        }
+        metadata_patches.extend(parsed.metadata_patches);
+        validate_metadata_patches(&mut metadata_patches, file_length)?;
+
+        let lazy_state = LazyFragmentState {
+            scan_cursor,
+            top_level_count,
+            media_ranges: metadata.media_ranges,
+            top_level_pssh_offsets: metadata.top_level_pssh_offsets,
+            fragments: Vec::new(),
+            current_fragment: None,
+            cache_order: VecDeque::new(),
+            cache_bytes: 0,
+            reached_eof: false,
+            tracks: Arc::new(parsed.tracks),
+            has_protected_tracks,
+        };
+        Ok(Self {
+            file_length,
+            samples: Vec::new(),
+            metadata_patches,
+            has_protected_tracks,
+            lazy_fragments: Some(Arc::new(Mutex::new(lazy_state))),
+        })
     }
 
     fn build_internal<R: Read + Seek>(
@@ -245,7 +356,151 @@ impl CencMp4Index {
             samples,
             metadata_patches,
             has_protected_tracks,
+            lazy_fragments: None,
         })
+    }
+
+    /// Returns an immutable index snapshot sufficient to transform one byte range.
+    /// Progressive indexes already contain all samples; lazy fMP4 indexes resolve
+    /// only fragments whose moof/mdat overlaps the requested half-open range.
+    pub fn index_for_range<R: Read + Seek>(
+        &self,
+        source: &mut R,
+        range: std::ops::Range<u64>,
+    ) -> Result<Self, MediaError> {
+        if range.start > range.end || range.end > self.file_length {
+            return Err(MediaError::OutOfBounds);
+        }
+        let Some(shared_state) = self.lazy_fragments.as_ref() else {
+            return Ok(self.clone());
+        };
+        if range.start == range.end {
+            return Ok(Self {
+                file_length: self.file_length,
+                samples: self.samples.clone(),
+                metadata_patches: self.metadata_patches.clone(),
+                has_protected_tracks: self.has_protected_tracks,
+                lazy_fragments: None,
+            });
+        }
+
+        let mut state = match shared_state.lock() {
+            Ok(guard) => guard,
+            Err(poisoned) => poisoned.into_inner(),
+        };
+        scan_lazy_fragment_headers(source, &mut state, self.file_length, &range)?;
+
+        let selected: Vec<usize> = state
+            .fragments
+            .iter()
+            .enumerate()
+            .filter_map(|(index, fragment)| {
+                fragment_overlaps_range(fragment, &range).then_some(index)
+            })
+            .collect();
+        let media_ranges = state.media_ranges.clone();
+        let tracks = Arc::clone(&state.tracks);
+        let has_protected_tracks = state.has_protected_tracks;
+        let mut samples = self.samples.clone();
+        let mut metadata_patches = self.metadata_patches.clone();
+
+        for &index in &selected {
+            if !state.fragments[index].complete {
+                return Err(MediaError::InvalidBox(
+                    "requested fragmented MP4 range has an incomplete fragment index",
+                ));
+            }
+
+            if state.fragments[index].cached.is_none() {
+                let descriptor = state.fragments[index].clone();
+                let bytes = read_box_bytes(
+                    source,
+                    descriptor.offset,
+                    descriptor.header,
+                    MAX_FRAGMENT_BOX_BYTES,
+                )?;
+                let mut fragment_samples = Vec::new();
+                let mut fragment_patches = Vec::new();
+                parse_fragment(
+                    source,
+                    &bytes,
+                    descriptor.offset,
+                    self.file_length,
+                    FragmentTrackContext {
+                        tracks: &tracks,
+                        has_protected_tracks,
+                    },
+                    &mut fragment_samples,
+                    &mut fragment_patches,
+                )?;
+                fragment_samples.sort_by_key(|sample| sample.offset);
+                validate_sample_ranges(&fragment_samples, &media_ranges, self.file_length)?;
+                validate_metadata_patches(&mut fragment_patches, self.file_length)?;
+                let cache_bytes =
+                    estimate_fragment_index_bytes(&fragment_samples, &fragment_patches);
+                if cache_bytes > MAX_LAZY_CACHE_BYTES {
+                    return Err(MediaError::LimitExceeded("lazy fragment index cache bytes"));
+                }
+
+                state.cache_order.retain(|cached_index| *cached_index != index);
+                while state.cache_order.len() >= MAX_LAZY_CACHE_FRAGMENTS
+                    || state.cache_bytes.saturating_add(cache_bytes) > MAX_LAZY_CACHE_BYTES
+                {
+                    let Some(evicted_index) = state.cache_order.pop_front() else {
+                        break;
+                    };
+                    let evicted = state.fragments[evicted_index].cached.take();
+                    if let Some(evicted) = evicted {
+                        state.cache_bytes = state.cache_bytes.saturating_sub(evicted.cache_bytes);
+                    }
+                }
+                state.cache_bytes = state.cache_bytes.saturating_add(cache_bytes);
+                state.fragments[index].cached = Some(CachedFragmentIndex {
+                    samples: fragment_samples,
+                    metadata_patches: fragment_patches,
+                    cache_bytes,
+                });
+                state.cache_order.push_back(index);
+            } else {
+                state.cache_order.retain(|cached_index| *cached_index != index);
+                state.cache_order.push_back(index);
+            }
+
+            let cached = state.fragments[index]
+                .cached
+                .as_ref()
+                .ok_or(MediaError::InvalidBox("lazy fragment cache entry is missing"))?
+                .clone();
+            samples.extend(cached.samples);
+            metadata_patches.extend(cached.metadata_patches);
+        }
+
+        if has_protected_tracks {
+            for &pssh_offset in &state.top_level_pssh_offsets {
+                let patch_offset = pssh_offset.checked_add(4).ok_or(MediaError::OutOfBounds)?;
+                if !metadata_patches.iter().any(|patch| patch.offset == patch_offset) {
+                    push_absolute_box_type_patch(
+                        &mut metadata_patches,
+                        pssh_offset,
+                        *b"free",
+                    )?;
+                }
+            }
+        }
+        samples.sort_by_key(|sample| sample.offset);
+        validate_sample_ranges(&samples, &media_ranges, self.file_length)?;
+        validate_metadata_patches(&mut metadata_patches, self.file_length)?;
+        Ok(Self {
+            file_length: self.file_length,
+            samples,
+            metadata_patches,
+            has_protected_tracks: self.has_protected_tracks,
+            lazy_fragments: None,
+        })
+    }
+
+    pub fn is_lazy(&self) -> bool {
+        self.lazy_fragments.is_some()
     }
 
     pub fn len(&self) -> u64 {
@@ -845,6 +1100,208 @@ fn apply_metadata_patches(
             io::Error::new(io::ErrorKind::InvalidData, "metadata patch offset overflow")
         })?;
         output[output_start..output_end].copy_from_slice(&patch.bytes[patch_start..patch_end]);
+    }
+    Ok(())
+}
+
+fn ranges_overlap(left_start: u64, left_end: u64, right: &std::ops::Range<u64>) -> bool {
+    left_start < right.end && right.start < left_end
+}
+
+fn fragment_overlaps_range(
+    fragment: &LazyFragmentDescriptor,
+    range: &std::ops::Range<u64>,
+) -> bool {
+    let fragment_end = fragment.offset.saturating_add(fragment.header.size);
+    ranges_overlap(fragment.offset, fragment_end, range)
+        || fragment
+            .media_ranges
+            .iter()
+            .any(|media_range| ranges_overlap(media_range.start, media_range.end, range))
+}
+
+fn estimate_fragment_index_bytes(
+    samples: &[EncryptedSample],
+    patches: &[MetadataPatch],
+) -> usize {
+    let sample_bytes = samples.iter().fold(0usize, |total, sample| {
+        total
+            .saturating_add(std::mem::size_of::<EncryptedSample>())
+            .saturating_add(sample.encryption.iv.len())
+            .saturating_add(sample.encryption.subsamples.len().saturating_mul(16))
+    });
+    patches.iter().fold(sample_bytes, |total, patch| {
+        total
+            .saturating_add(std::mem::size_of::<MetadataPatch>())
+            .saturating_add(patch.bytes.len())
+    })
+}
+
+/// Reads only top-level headers until the first moof after moov. moof payloads
+/// remain unread until a requested byte range intersects the fragment.
+fn scan_lazy_top_level_metadata<R: Read + Seek>(
+    source: &mut R,
+    file_length: u64,
+) -> Result<(TopLevelMetadata, u64, usize, bool), MediaError> {
+    let mut cursor = 0u64;
+    let mut moov = None;
+    let mut media_ranges = Vec::new();
+    let mut top_level_pssh_offsets = Vec::new();
+    let mut top_level_count = 0usize;
+    let mut moof_before_moov = false;
+
+    while cursor < file_length {
+        top_level_count = top_level_count
+            .checked_add(1)
+            .ok_or(MediaError::LimitExceeded("top-level box count overflow"))?;
+        if top_level_count > MAX_TOP_LEVEL_BOXES {
+            return Err(MediaError::LimitExceeded("top-level box count"));
+        }
+        let header = read_box_header(source, cursor, file_length)?;
+        if header.kind == *b"moof" && moov.is_some() {
+            // The first post-moov fragment is the next scan cursor, not a parsed box.
+            top_level_count = top_level_count.saturating_sub(1);
+            break;
+        }
+        if header.kind == *b"moof" && moov.is_none() {
+            moof_before_moov = true;
+        }
+        let box_end = cursor
+            .checked_add(header.size)
+            .ok_or(MediaError::OutOfBounds)?;
+        match &header.kind {
+            b"moov" => {
+                if moov.is_some() {
+                    return Err(MediaError::InvalidBox("multiple moov boxes"));
+                }
+                moov = Some((
+                    cursor,
+                    read_box_bytes(source, cursor, header, MAX_METADATA_BOX_BYTES)?,
+                ));
+            }
+            b"pssh" => {
+                if top_level_pssh_offsets.len() >= MAX_FRAGMENTS {
+                    return Err(MediaError::LimitExceeded("pssh box count"));
+                }
+                top_level_pssh_offsets.push(cursor);
+            }
+            b"mdat" => {
+                if media_ranges.len() >= MAX_FRAGMENTS {
+                    return Err(MediaError::LimitExceeded("mdat box count"));
+                }
+                let start = cursor
+                    .checked_add(header.header_size)
+                    .ok_or(MediaError::OutOfBounds)?;
+                media_ranges.push(start..box_end);
+            }
+            _ => {}
+        }
+        cursor = box_end;
+    }
+
+    let (moov_offset, moov_bytes) =
+        moov.ok_or(MediaError::InvalidBox("missing moov box"))?;
+    Ok((
+        TopLevelMetadata {
+            moov_offset,
+            moov_bytes,
+            media_ranges,
+            top_level_pssh_offsets,
+            moof_boxes: Vec::new(),
+        },
+        cursor,
+        top_level_count,
+        moof_before_moov,
+    ))
+}
+
+/// Advances only top-level headers. A fragment is complete once the next moof
+/// or EOF is reached, so sample offsets can be validated against its mdat ranges.
+fn scan_lazy_fragment_headers<R: Read + Seek>(
+    source: &mut R,
+    state: &mut LazyFragmentState,
+    file_length: u64,
+    requested_range: &std::ops::Range<u64>,
+) -> Result<(), MediaError> {
+    loop {
+        if state.reached_eof {
+            break;
+        }
+        let current_overlaps = state
+            .current_fragment
+            .is_some_and(|index| fragment_overlaps_range(&state.fragments[index], requested_range));
+        if state.scan_cursor >= requested_range.end && !current_overlaps {
+            break;
+        }
+        if state.scan_cursor >= file_length {
+            state.reached_eof = true;
+            if let Some(index) = state.current_fragment.take() {
+                state.fragments[index].complete = true;
+            }
+            break;
+        }
+        state.top_level_count = state
+            .top_level_count
+            .checked_add(1)
+            .ok_or(MediaError::LimitExceeded("top-level box count overflow"))?;
+        if state.top_level_count > MAX_TOP_LEVEL_BOXES {
+            return Err(MediaError::LimitExceeded("top-level box count"));
+        }
+
+        let offset = state.scan_cursor;
+        let header = read_box_header(source, offset, file_length)?;
+        let box_end = offset
+            .checked_add(header.size)
+            .ok_or(MediaError::OutOfBounds)?;
+        match &header.kind {
+            b"moof" => {
+                if let Some(previous) = state.current_fragment.take() {
+                    state.fragments[previous].complete = true;
+                }
+                if state.fragments.len() >= MAX_FRAGMENTS {
+                    return Err(MediaError::LimitExceeded("fragment count"));
+                }
+                let index = state.fragments.len();
+                state.fragments.push(LazyFragmentDescriptor {
+                    offset,
+                    header,
+                    media_ranges: Vec::new(),
+                    complete: false,
+                    cached: None,
+                });
+                state.current_fragment = Some(index);
+            }
+            b"mdat" => {
+                if state.media_ranges.len() >= MAX_FRAGMENTS {
+                    return Err(MediaError::LimitExceeded("mdat box count"));
+                }
+                let media_start = offset
+                    .checked_add(header.header_size)
+                    .ok_or(MediaError::OutOfBounds)?;
+                let media_range = media_start..box_end;
+                state.media_ranges.push(media_range.clone());
+                if let Some(index) = state.current_fragment {
+                    state.fragments[index].media_ranges.push(media_range);
+                }
+            }
+            b"pssh" => {
+                if state.top_level_pssh_offsets.len() >= MAX_FRAGMENTS {
+                    return Err(MediaError::LimitExceeded("pssh box count"));
+                }
+                state.top_level_pssh_offsets.push(offset);
+            }
+            _ => {}
+        }
+        // Seeking past a box header does not read its body. Fragment bytes are
+        // fetched later only if the requested range overlaps this descriptor.
+        state.scan_cursor = box_end;
+        if state.scan_cursor >= file_length {
+            state.reached_eof = true;
+            if let Some(index) = state.current_fragment.take() {
+                state.fragments[index].complete = true;
+            }
+            break;
+        }
     }
     Ok(())
 }
@@ -2693,6 +3150,59 @@ mod tests {
     }
 
     #[test]
+    fn lazy_fmp4_index_reads_fragment_payload_only_when_range_requires_it()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let mut plaintext = vec![0x5a; 2 * 1024 * 1024];
+        let encryption = SampleEncryptionEntry {
+            iv: IV.to_vec(),
+            subsamples: Vec::new(),
+        };
+        CencCipher::new(&KEY, &IV)?.apply_at_iso23001_7(0, &mut plaintext)?;
+        let file = fragmented_file(&plaintext, &encryption);
+        let sample_offset = file.len() - plaintext.len();
+
+        let startup_bytes = Arc::new(AtomicUsize::new(0));
+        let index = CencMp4Index::build_lazy(CountingReader {
+            inner: Cursor::new(file.clone()),
+            read_bytes: Arc::clone(&startup_bytes),
+        })?;
+        assert!(index.is_lazy());
+        assert_eq!(index.encrypted_sample_count(), 0);
+        assert!(
+            startup_bytes.load(Ordering::Relaxed) < plaintext.len() / 4,
+            "lazy startup read {} bytes for a {}-byte media sample",
+            startup_bytes.load(Ordering::Relaxed),
+            plaintext.len()
+        );
+
+        let range_bytes = Arc::new(AtomicUsize::new(0));
+        let mut source = CountingReader {
+            inner: Cursor::new(file.clone()),
+            read_bytes: Arc::clone(&range_bytes),
+        };
+        let snapshot = index.index_for_range(
+            &mut source,
+            sample_offset as u64..file.len() as u64,
+        )?;
+        assert!(!snapshot.is_lazy());
+        assert_eq!(snapshot.encrypted_sample_count(), 1);
+        let mut transform = CencStreamTransform::new(
+            Arc::new(snapshot),
+            Some(&KEY),
+            sample_offset as u64,
+        )?;
+        let mut actual = file[sample_offset..].to_vec();
+        transform.transform_chunk(&mut actual)?;
+        assert_eq!(actual, plaintext);
+        assert!(
+            range_bytes.load(Ordering::Relaxed) < plaintext.len() / 4,
+            "range indexing read {} bytes from the media source",
+            range_bytes.load(Ordering::Relaxed)
+        );
+        Ok(())
+    }
+
+    #[test]
     fn decrypts_multiple_encrypted_subsamples_across_clear_gaps_and_random_seeks() {
         let (ciphertext, encryption) = encrypted_multi_subsample();
         let file = progressive_file(&ciphertext, &encryption);
@@ -2918,6 +3428,7 @@ mod tests {
             samples: Vec::new(),
             metadata_patches: Vec::new(),
             has_protected_tracks: true,
+            lazy_fragments: None,
         });
         assert!(
             CencMp4Reader::from_clear_index(Cursor::new(file.clone()), defensive_index).is_err()
@@ -3039,6 +3550,7 @@ mod stream_transform_tests {
                 bytes: b"ABCD".to_vec(),
             }],
             has_protected_tracks: false,
+            lazy_fragments: None,
         });
         let mut transform = CencStreamTransform::new(index, None, 0).unwrap();
         let mut first = b"01234".to_vec();
@@ -3060,6 +3572,7 @@ mod stream_transform_tests {
                 bytes: b"ABCD".to_vec(),
             }],
             has_protected_tracks: false,
+            lazy_fragments: None,
         });
         let mut transform = CencStreamTransform::new(index, None, 0).unwrap();
         assert!(!transform.next_chunk_needs_transform(8));
@@ -3082,6 +3595,7 @@ mod stream_transform_tests {
             samples: Vec::new(),
             metadata_patches: Vec::new(),
             has_protected_tracks: false,
+            lazy_fragments: None,
         });
         let mut transform = CencStreamTransform::new(index, None, u64::MAX - 1).unwrap();
         assert!(transform.advance_clear(2).is_err());
@@ -3095,6 +3609,7 @@ mod stream_transform_tests {
             samples: Vec::new(),
             metadata_patches: Vec::new(),
             has_protected_tracks: true,
+            lazy_fragments: None,
         });
         assert!(CencStreamTransform::new(index, None, 0).is_err());
     }
@@ -3106,6 +3621,7 @@ mod stream_transform_tests {
             samples: Vec::new(),
             metadata_patches: Vec::new(),
             has_protected_tracks: false,
+            lazy_fragments: None,
         });
         let mut transform = CencStreamTransform::new(index, None, 0).unwrap();
         assert!(

@@ -1113,6 +1113,42 @@ impl HostMediaSource {
         Ok(result)
     }
 
+    fn index_snapshot_for_range(
+        &self,
+        metadata: &CachedMediaMetadata,
+        context: &OperationContext,
+        range: ByteRange,
+    ) -> Result<Option<Arc<CencMp4Index>>, RpcError> {
+        let Some(index) = metadata.cenc_index.as_ref() else {
+            return Ok(None);
+        };
+        let end_exclusive = range
+            .end_inclusive
+            .checked_add(1)
+            .ok_or(RpcError::InvalidRequest)?;
+        let mut reader = HostRangeReader {
+            transport: Arc::clone(&self.transport),
+            upstream_url: metadata.resolved_url.clone(),
+            timeout_ms: Arc::clone(&self.timeout_ms),
+            cancellation: context.cancellation_token().clone(),
+            stream_cancel: self.stream_cancel.clone(),
+            length: metadata.length,
+            position: range.start,
+            range_cache: Arc::clone(&self.range_cache),
+            diagnostics: Arc::clone(&self.diagnostics),
+            cache_writes: true,
+        };
+        let snapshot = index
+            .index_for_range(&mut reader, range.start..end_exclusive)
+            .map_err(|error| {
+                let mut diagnostic = lock_unpoison(&self.diagnostics);
+                diagnostic.stage = "cenc_range_index_failed".to_owned();
+                diagnostic.last_error = error.to_string();
+                RpcError::InvalidRequest
+            })?;
+        Ok(Some(Arc::new(snapshot)))
+    }
+
     fn probe_and_index(&self, context: &OperationContext) -> Result<CachedMediaMetadata, RpcError> {
         let mut metadata = self.probe_metadata_with_prefetch(context)?;
         if metadata.cenc_index.is_some() || metadata.index_probed {
@@ -1158,7 +1194,7 @@ impl HostMediaSource {
             cache_writes: true,
         };
         let built = if has_cenc_key {
-            CencMp4Index::build(probe_reader)
+            CencMp4Index::build_lazy(probe_reader)
         } else {
             CencMp4Index::build_for_media(probe_reader)
         };
@@ -1256,7 +1292,7 @@ impl MediaSource for HostMediaSource {
             diagnostic.source_length = metadata.length;
             diagnostic.content_type = metadata.content_type.clone();
         }
-        let range_reader = HostRangeReader {
+        let mut range_reader = HostRangeReader {
             transport: Arc::clone(&self.transport),
             upstream_url: metadata.resolved_url.clone(),
             timeout_ms: Arc::clone(&self.timeout_ms),
@@ -1271,6 +1307,15 @@ impl MediaSource for HostMediaSource {
         let is_mp4 = is_mp4_media(&metadata);
         let (reader, content_type) = match (self.cenc_key.as_ref(), metadata.cenc_index) {
             (Some(key), Some(index)) => {
+                let index = index
+                    .index_for_range(&mut range_reader, 0..metadata.length)
+                    .map(Arc::new)
+                    .map_err(|error| {
+                        let mut diagnostic = lock_unpoison(&self.diagnostics);
+                        diagnostic.stage = "cenc_range_index_failed".to_owned();
+                        diagnostic.last_error = error.to_string();
+                        RpcError::InvalidRequest
+                    })?;
                 let content_type = if metadata.content_type == "application/octet-stream" {
                     "video/mp4".to_owned()
                 } else {
@@ -1286,6 +1331,15 @@ impl MediaSource for HostMediaSource {
                 )
             }
             (None, Some(index)) => {
+                let index = index
+                    .index_for_range(&mut range_reader, 0..metadata.length)
+                    .map(Arc::new)
+                    .map_err(|error| {
+                        let mut diagnostic = lock_unpoison(&self.diagnostics);
+                        diagnostic.stage = "mp4_range_index_failed".to_owned();
+                        diagnostic.last_error = error.to_string();
+                        RpcError::InvalidRequest
+                    })?;
                 let content_type = if metadata.content_type == "application/octet-stream" {
                     "video/mp4".to_owned()
                 } else {
@@ -1365,6 +1419,36 @@ impl MediaSource for HostMediaSource {
             if context.is_cancelled() || source.stream_cancel.is_cancelled() || native.is_closed() {
                 return Err(RpcError::Cancelled);
             }
+            let source_for_index = Arc::clone(&source);
+            let metadata_for_index = metadata.clone();
+            let context_for_index = context.clone();
+            let range_index = match tokio::task::spawn_blocking(move || {
+                source_for_index.index_snapshot_for_range(
+                    &metadata_for_index,
+                    &context_for_index,
+                    range,
+                )
+            })
+            .await
+            {
+                Ok(Ok(index)) => index,
+                Ok(Err(error)) => {
+                    record_media_stream_error(
+                        &source.diagnostics,
+                        "stream_range_index_failed",
+                        upstream_open_error_code(&error),
+                    );
+                    return Err(error);
+                }
+                Err(_) => {
+                    record_media_stream_error(
+                        &source.diagnostics,
+                        "stream_range_index_failed",
+                        "media_index_worker_failed",
+                    );
+                    return Err(RpcError::Io(io::Error::other("media range index worker failed")));
+                }
+            };
             if let Some(index) = metadata.cenc_index.as_ref() {
                 if index.has_protected_tracks() && source.cenc_key.is_none() {
                     record_media_stream_error(
@@ -1390,7 +1474,7 @@ impl MediaSource for HostMediaSource {
             } else {
                 metadata.content_type.clone()
             };
-            let transform = match metadata.cenc_index.clone() {
+            let transform = match range_index {
                 Some(index) => {
                     match CencStreamTransform::new(index, source.cenc_key.as_deref(), range.start) {
                         Ok(transform) => Some(transform),
