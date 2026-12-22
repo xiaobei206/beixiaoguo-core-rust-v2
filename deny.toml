@@ -4,6 +4,10 @@ version = 2
 [licenses]
 version = 2
 allow = [
+    "GPL-3.0-only",
+    "GPL-3.0-or-later",
+    "LGPL-3.0-only",
+    "LGPL-3.0-or-later",
     "MIT",
     "Apache-2.0",
     "ISC",

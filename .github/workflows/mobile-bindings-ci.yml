@@ -1,9 +1,8 @@
 name: Mobile Bindings CI
-# V2 migration rerun: verify ABI v2 bindings after format and lock updates.
 
 on:
   push:
-    branches: [main, v2-native-streaming]
+    branches: [main]
     paths:
       - 'Cargo.toml'
       - 'Cargo.lock'
@@ -15,8 +14,6 @@ on:
       - 'crates/parity-cli/**'
       - 'bindings/**'
       - 'fixtures/**'
-      - 'docs/PARITY_ACCEPTANCE.md'
-      - 'docs/GO_API_INVENTORY.md'
       - '.github/workflows/mobile-bindings-ci.yml'
       - '.github/workflows/release.yml'
   pull_request:
@@ -32,8 +29,6 @@ on:
       - 'crates/parity-cli/**'
       - 'bindings/**'
       - 'fixtures/**'
-      - 'docs/PARITY_ACCEPTANCE.md'
-      - 'docs/GO_API_INVENTORY.md'
       - '.github/workflows/mobile-bindings-ci.yml'
       - '.github/workflows/release.yml'
   workflow_dispatch:

@@ -1,9 +1,8 @@
 name: Rust Fast CI
-# V2 migration rerun: verify formatted sources and the regenerated dependency lock.
 
 on:
   push:
-    branches: [main, v2-native-streaming]
+    branches: [main]
     paths-ignore:
       - 'docs/**'
       - 'README.md'
