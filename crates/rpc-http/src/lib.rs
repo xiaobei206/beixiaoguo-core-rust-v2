@@ -240,6 +240,106 @@ pub fn parse_single_range(
     }))
 }
 
+fn encode_hex(bytes: &[u8]) -> String {
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    let mut encoded = String::with_capacity(bytes.len() * 2);
+    for byte in bytes {
+        encoded.push(char::from(HEX[usize::from(byte >> 4)]));
+        encoded.push(char::from(HEX[usize::from(byte & 0x0f)]));
+    }
+    encoded
+}
+
+fn constant_time_eq(left: &[u8], right: &[u8]) -> bool {
+    let mut difference = left.len() ^ right.len();
+    for index in 0..left.len().max(right.len()) {
+        difference |= usize::from(
+            left.get(index).copied().unwrap_or(0) ^ right.get(index).copied().unwrap_or(0),
+        );
+    }
+    difference == 0
+}
+
+fn allowed_host(value: &str, bind_address: SocketAddr) -> bool {
+    value.eq_ignore_ascii_case("localhost")
+        || value.eq_ignore_ascii_case(&format!("localhost:{}", bind_address.port()))
+        || value.eq_ignore_ascii_case(&bind_address.to_string())
+}
+
+fn allowed_origin(value: &str, bind_address: SocketAddr) -> bool {
+    value.eq_ignore_ascii_case(&format!("http://localhost:{}", bind_address.port()))
+        || value.eq_ignore_ascii_case(&format!("http://{bind_address}"))
+}
+
+fn request_origin_is_allowed(
+    headers: &std::collections::HashMap<String, String>,
+    bind_address: SocketAddr,
+) -> bool {
+    match headers.get("origin") {
+        Some(origin) => allowed_origin(origin, bind_address),
+        None => ![
+            "sec-fetch-site",
+            "sec-fetch-mode",
+            "sec-fetch-dest",
+            "referer",
+        ]
+        .iter()
+        .any(|name| headers.contains_key(*name)),
+    }
+}
+
+fn has_valid_capability(
+    headers: &std::collections::HashMap<String, String>,
+    expected: &[u8; 32],
+) -> bool {
+    let Some(provided) = headers.get("x-bxg-capability") else {
+        return false;
+    };
+    constant_time_eq(provided.as_bytes(), encode_hex(expected).as_bytes())
+}
+
+fn authorize_host_and_origin(
+    headers: &std::collections::HashMap<String, String>,
+    bind_address: SocketAddr,
+) -> bool {
+    headers
+        .get("host")
+        .is_some_and(|host| allowed_host(host, bind_address))
+        && request_origin_is_allowed(headers, bind_address)
+}
+
+fn valid_media_id(value: &str) -> bool {
+    !value.is_empty()
+        && value.len() <= 128
+        && value
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
+}
+
+fn safe_content_type(value: &str) -> String {
+    if value.len() > 1024 {
+        return "application/octet-stream".to_owned();
+    }
+    let media_type = value.split(';').next().unwrap_or("").trim();
+    if let Some((ty, subty)) = media_type.split_once('/') {
+        let ty = ty.trim();
+        let subty = subty.trim();
+        let valid_token = |s: &str| {
+            !s.is_empty()
+                && s.bytes()
+                    .all(|byte| byte.is_ascii_alphanumeric() || b"!#$%&'*+-.^_`|~".contains(&byte))
+        };
+        if !subty.contains('/')
+            && ty.len() + 1 + subty.len() <= 128
+            && valid_token(ty)
+            && valid_token(subty)
+        {
+            return format!("{}/{}", ty.to_ascii_lowercase(), subty.to_ascii_lowercase());
+        }
+    }
+    "application/octet-stream".to_owned()
+}
+
 pub struct RpcServer {
     listener: TcpListener,
     options: RpcServerOptions,
@@ -274,7 +374,6 @@ impl RpcServer {
     pub fn local_addr(&self) -> Result<SocketAddr, RpcError> {
         Ok(self.listener.local_addr()?)
     }
-
 }
 
 #[cfg(test)]
@@ -286,11 +385,17 @@ mod tests {
     fn single_range_parser_preserves_supported_byte_range_semantics() {
         assert_eq!(
             parse_single_range(Some("bytes=2-5"), 10).unwrap(),
-            Some(ByteRange { start: 2, end_inclusive: 5 })
+            Some(ByteRange {
+                start: 2,
+                end_inclusive: 5,
+            })
         );
         assert_eq!(
             parse_single_range(Some("bytes=-3"), 10).unwrap(),
-            Some(ByteRange { start: 7, end_inclusive: 9 })
+            Some(ByteRange {
+                start: 7,
+                end_inclusive: 9,
+            })
         );
         assert_eq!(
             parse_single_range(Some("bytes=7-"), 10).unwrap(),
@@ -300,11 +405,26 @@ mod tests {
 
     #[test]
     fn single_range_parser_rejects_bad_and_unsatisfiable_ranges() {
-        assert_eq!(parse_single_range(Some("bytes=0-1,4-5"), 10), Err(RangeError::Malformed));
-        assert_eq!(parse_single_range(Some("items=0-1"), 10), Err(RangeError::Malformed));
-        assert_eq!(parse_single_range(Some("bytes=10-12"), 10), Err(RangeError::Unsatisfiable));
-        assert_eq!(parse_single_range(Some("bytes=-0"), 10), Err(RangeError::Unsatisfiable));
-        assert_eq!(parse_single_range(Some("bytes=4-2"), 10), Err(RangeError::Unsatisfiable));
+        assert_eq!(
+            parse_single_range(Some("bytes=0-1,4-5"), 10),
+            Err(RangeError::Malformed)
+        );
+        assert_eq!(
+            parse_single_range(Some("items=0-1"), 10),
+            Err(RangeError::Malformed)
+        );
+        assert_eq!(
+            parse_single_range(Some("bytes=10-12"), 10),
+            Err(RangeError::Unsatisfiable)
+        );
+        assert_eq!(
+            parse_single_range(Some("bytes=-0"), 10),
+            Err(RangeError::Unsatisfiable)
+        );
+        assert_eq!(
+            parse_single_range(Some("bytes=4-2"), 10),
+            Err(RangeError::Unsatisfiable)
+        );
     }
 
     #[test]
