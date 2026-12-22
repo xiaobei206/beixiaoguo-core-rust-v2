@@ -2712,7 +2712,8 @@ mod tests {
     }
 
     #[test]
-    fn mobile_sign_v3_keeps_timestamp_fields_aligned_across_second_boundary() {
+    fn mobile_sign_v3_keeps_timestamp_fields_aligned_across_second_boundary(
+    ) -> Result<(), Box<dyn std::error::Error>> {
         let now = 1_800_000_000_999i64;
         let base_pairs = vec![
             ("aid".to_owned(), "1233".to_owned()),
@@ -2732,11 +2733,11 @@ mod tests {
                 None,
                 Some(test_v3_entropy()),
             )
-            .expect("v3 signature should be generated");
-            let ticket = query_value(&query, "_rticket")
-                .parse::<u64>()
-                .expect("ticket");
-            let query_ts = query_value(&query, "ts").parse::<u64>().expect("ts");
+            .map_err(|error| {
+                std::io::Error::other(format!("v3 signature failed: {error:?}"))
+            })?;
+            let ticket = query_value(&query, "_rticket").parse::<u64>()?;
+            let query_ts = query_value(&query, "ts").parse::<u64>()?;
             assert_eq!(query_ts, ticket / 1000);
             assert_eq!(
                 headers
@@ -2759,10 +2760,12 @@ mod tests {
             observed_crossing,
             "test inputs must force a cross-second ticket"
         );
+        Ok(())
     }
 
     #[test]
-    fn playback_v5_keeps_timestamp_fields_aligned_across_second_boundary() {
+    fn playback_v5_keeps_timestamp_fields_aligned_across_second_boundary(
+    ) -> Result<(), Box<dyn std::error::Error>> {
         let now = 1_800_000_000_999i64;
         let state = PlaybackV5State {
             started: 1_799_999_000_000,
@@ -2779,10 +2782,10 @@ mod tests {
             ];
             let (query, headers) =
                 sign_playback_v5(&state, &pairs, now, None, Some(test_v3_entropy()))
-                    .expect("playback v5 signature should be generated");
-            let ticket = query_value(&query, "_rticket")
-                .parse::<u64>()
-                .expect("ticket");
+                    .map_err(|error| {
+                        std::io::Error::other(format!("playback v5 signature failed: {error:?}"))
+                    })?;
+            let ticket = query_value(&query, "_rticket").parse::<u64>()?;
             assert_eq!(
                 headers
                     .get("x-khronos")
@@ -2804,6 +2807,7 @@ mod tests {
             observed_crossing,
             "test inputs must force a cross-second ticket"
         );
+        Ok(())
     }
 
     #[test]
