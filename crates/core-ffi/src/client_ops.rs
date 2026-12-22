@@ -456,6 +456,10 @@ impl Client {
 
     fn start_media_proxy(&self, args: &Value) -> ApiResult<Value> {
         let upstream_url = Self::required_string(args, "url")?;
+        let include_path_token_url = args
+            .get("include_path_token_url")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
         self.maybe_require_host()?;
         let info = self
             .media_proxy
@@ -465,11 +469,16 @@ impl Client {
                 std::sync::Arc::clone(&self.timeout_ms),
             )
             .map_err(|error| ApiError::new(error.code(), error.message()))?;
-        Ok(json!({
+        let path_token_url = info.path_token_url;
+        let mut result = json!({
             "url": info.url,
             "headers": { "X-BXG-Capability": info.capability },
             "active": true
-        }))
+        });
+        if include_path_token_url {
+            result["path_token_url"] = json!(path_token_url);
+        }
+        Ok(result)
     }
 
     fn stop_media_proxy(&self) -> ApiResult<Value> {
@@ -488,6 +497,10 @@ impl Client {
 
     fn register_media_proxy_stream(&self, args: &Value) -> ApiResult<Value> {
         let upstream_url = Self::required_string(args, "url")?;
+        let include_path_token_url = args
+            .get("include_path_token_url")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
         self.maybe_require_host()?;
         let info = self
             .media_proxy
@@ -497,9 +510,14 @@ impl Client {
                 std::sync::Arc::clone(&self.timeout_ms),
             )
             .map_err(|error| ApiError::new(error.code(), error.message()))?;
-        Ok(json!({ "stream_id": info.stream_id, "url": info.url,
+        let path_token_url = info.path_token_url;
+        let mut result = json!({ "stream_id": info.stream_id, "url": info.url,
             "headers": { "X-BXG-Capability": info.capability }, "active": true,
-            "reused": info.reused, "active_streams": info.active_streams }))
+            "reused": info.reused, "active_streams": info.active_streams });
+        if include_path_token_url {
+            result["path_token_url"] = json!(path_token_url);
+        }
+        Ok(result)
     }
 
     fn unregister_media_proxy_stream(&self, args: &Value) -> ApiResult<Value> {

@@ -262,6 +262,7 @@ impl MediaProxyError {
 
 pub(crate) struct MediaProxyInfo {
     pub(crate) url: String,
+    pub(crate) path_token_url: String,
     pub(crate) capability: String,
 }
 
@@ -290,6 +291,7 @@ struct ProxySession {
 pub(crate) struct MediaProxyStreamInfo {
     pub(crate) stream_id: String,
     pub(crate) url: String,
+    pub(crate) path_token_url: String,
     pub(crate) capability: String,
     pub(crate) reused: bool,
     pub(crate) active_streams: usize,
@@ -546,6 +548,9 @@ impl MediaProxyManager {
                 registry.last_stream_id = Some(existing_id.clone());
                 return Ok(MediaProxyStreamInfo {
                     url: format!("http://{local_address}/v1/media/{existing_id}"),
+                    path_token_url: format!(
+                        "http://{local_address}/v1/media/{capability}/{existing_id}"
+                    ),
                     stream_id: existing_id,
                     capability,
                     reused: true,
@@ -601,6 +606,7 @@ impl MediaProxyManager {
         registry.last_stream_id = Some(stream_id.clone());
         Ok(MediaProxyStreamInfo {
             url: format!("http://{local_address}/v1/media/{stream_id}"),
+            path_token_url: format!("http://{local_address}/v1/media/{capability}/{stream_id}"),
             stream_id,
             capability,
             reused: false,
@@ -660,6 +666,9 @@ impl MediaProxyManager {
                 registry.last_stream_id = Some(existing_id.clone());
                 return Ok(MediaProxyInfo {
                     url: format!("http://{local_address}/v1/media/{existing_id}"),
+                    path_token_url: format!(
+                        "http://{local_address}/v1/media/{capability}/{existing_id}"
+                    ),
                     capability,
                 });
             }
@@ -710,6 +719,7 @@ impl MediaProxyManager {
         drop(session_state);
         Ok(MediaProxyInfo {
             url: format!("http://{local_address}/v1/media/{MEDIA_ID}"),
+            path_token_url: format!("http://{local_address}/v1/media/{capability}/{MEDIA_ID}"),
             capability,
         })
     }

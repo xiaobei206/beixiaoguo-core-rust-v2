@@ -795,6 +795,52 @@ mod tests {
     }
 
     #[test]
+    fn path_token_media_url_authorizes_without_a_custom_header()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let server = RpcServer::bind("127.0.0.1:0".parse()?, RpcServerOptions::default())?;
+        let address = server.local_addr()?;
+        let capability = server.capability_for_native_host();
+        let runtime = Runtime::new(core_runtime::RuntimeLimits::default(), 8)?;
+        let (stop_tx, stop_rx) = tokio::sync::oneshot::channel();
+        let worker = thread::spawn(move || {
+            let source: Arc<dyn MediaSource> = Arc::new(SmallSource);
+            server.serve_until_hyper(runtime, source, stop_rx)
+        });
+
+        let mut client = TcpStream::connect(address)?;
+        client.set_read_timeout(Some(Duration::from_secs(2)))?;
+        write!(
+            client,
+            "GET /v1/media/{capability}/clip HTTP/1.1\r\nHost: localhost:{}\r\nRange: bytes=2-5\r\n\r\n",
+            address.port()
+        )?;
+        let mut response = Vec::new();
+        client.read_to_end(&mut response)?;
+        let response = String::from_utf8(response)?;
+        assert!(response.contains("HTTP/1.1 206 Partial Content"));
+        assert!(response.contains("Content-Range: bytes 2-5/10"));
+        assert!(response.ends_with("cdef"));
+
+        let mut rejected = TcpStream::connect(address)?;
+        rejected.set_read_timeout(Some(Duration::from_secs(2)))?;
+        write!(
+            rejected,
+            "GET /v1/media/{}/clip HTTP/1.1\r\nHost: localhost:{}\r\n\r\n",
+            "00".repeat(32),
+            address.port()
+        )?;
+        let mut denied = Vec::new();
+        rejected.read_to_end(&mut denied)?;
+        assert!(String::from_utf8(denied)?.contains("HTTP/1.1 401 Unauthorized"));
+
+        let _ = stop_tx.send(());
+        worker
+            .join()
+            .map_err(|_| io::Error::other("Hyper path-token worker panicked"))??;
+        Ok(())
+    }
+
+    #[test]
     fn hyper_reuses_keep_alive_connection_for_head_and_multiple_ranges()
     -> Result<(), Box<dyn std::error::Error>> {
         let server = RpcServer::bind("127.0.0.1:0".parse()?, RpcServerOptions::default())?;
