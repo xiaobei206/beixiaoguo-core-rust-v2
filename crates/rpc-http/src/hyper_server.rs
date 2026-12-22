@@ -811,7 +811,7 @@ mod tests {
         client.set_read_timeout(Some(Duration::from_secs(2)))?;
         write!(
             client,
-            "GET /v1/media/{capability}/clip HTTP/1.1\r\nHost: localhost:{}\r\nRange: bytes=2-5\r\n\r\n",
+            "GET /v1/media/{capability}/clip HTTP/1.1\r\nHost: localhost:{}\r\nRange: bytes=2-5\r\nConnection: close\r\n\r\n",
             address.port()
         )?;
         let mut response = Vec::new();
@@ -825,7 +825,7 @@ mod tests {
         rejected.set_read_timeout(Some(Duration::from_secs(2)))?;
         write!(
             rejected,
-            "GET /v1/media/{}/clip HTTP/1.1\r\nHost: localhost:{}\r\n\r\n",
+            "GET /v1/media/{}/clip HTTP/1.1\r\nHost: localhost:{}\r\nConnection: close\r\n\r\n",
             "00".repeat(32),
             address.port()
         )?;

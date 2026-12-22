@@ -399,7 +399,10 @@ mod tests {
         );
         assert_eq!(
             parse_single_range(Some("bytes=7-"), 10).unwrap(),
-            Some(ByteRange { start: 7, end_inclusive: 9 })
+            Some(ByteRange {
+                start: 7,
+                end_inclusive: 9,
+            })
         );
     }
 
