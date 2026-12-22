@@ -760,11 +760,7 @@ impl MediaProxyManager {
                     source.streamed_bytes.load(Ordering::Relaxed),
                 )
             }
-            None => format_diagnostics(
-                &ProxyDiagnosticState::default(),
-                &RangeCache::default(),
-                0,
-            ),
+            None => format_diagnostics(&ProxyDiagnosticState::default(), &RangeCache::default(), 0),
         }
     }
 

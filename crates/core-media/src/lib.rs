@@ -538,11 +538,11 @@ impl<R: Read + Seek> Seek for CencReader<R> {
 
 #[cfg(test)]
 mod tests {
-    use aes::cipher::KeyInit;
     use super::{
         Aes128, CencCipher, CencReader, DecryptRequest, MediaError, MediaLimits, decrypt_range,
         parse_box_tree,
     };
+    use aes::cipher::KeyInit;
     use std::error::Error;
     use std::io::{self, Cursor, Read, Seek, SeekFrom};
     use std::sync::Arc;
@@ -559,7 +559,9 @@ mod tests {
     #[test]
     fn ctr_batched_transform_roundtrips_unaligned_multi_block_ranges() {
         let cipher = CencCipher::new(&KEY, &IV).unwrap();
-        let original = (0..517).map(|index| (index * 37 % 256) as u8).collect::<Vec<_>>();
+        let original = (0..517)
+            .map(|index| (index * 37 % 256) as u8)
+            .collect::<Vec<_>>();
         let mut transformed = original.clone();
 
         cipher.apply_at(3, &mut transformed[3..]).unwrap();

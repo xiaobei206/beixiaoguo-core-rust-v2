@@ -42,6 +42,7 @@ http = "1.3"
 http-body-util = "0.1"
 hyper = { version = "1.6", features = ["server", "http1"] }
 hyper-util = { version = "0.1", features = ["tokio", "server-auto"] }
+# Brotli and charset are intentionally omitted to reduce native client footprint.
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-webpki-roots", "http2", "gzip", "stream"] }
 tokio = { version = "1.44", features = ["rt-multi-thread", "net", "io-util", "sync", "time", "macros"] }
 
