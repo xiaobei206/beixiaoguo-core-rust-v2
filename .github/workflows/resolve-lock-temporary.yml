@@ -16,6 +16,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: batch2-lock-resolver
+          fetch-depth: 0
       - uses: dtolnay/rust-toolchain@1.88.0
       - name: Resolve manifests and update Cargo.lock without compiling
         run: cargo metadata --format-version 1 > "$RUNNER_TEMP/cargo-metadata.json"
