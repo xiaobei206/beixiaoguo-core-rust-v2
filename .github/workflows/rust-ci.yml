@@ -54,7 +54,7 @@ jobs:
         run: cargo fmt --all -- --check
       - name: Clippy
         if: steps.workspace.outputs.ready == 'true'
-        run: cargo clippy --workspace --all-targets -- -D warnings
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - name: Build
         if: steps.workspace.outputs.ready == 'true'
         run: cargo build --workspace --all-targets --locked
