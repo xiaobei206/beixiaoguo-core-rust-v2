@@ -7,6 +7,7 @@
 
 pub mod ffi;
 
+#[cfg(test)]
 #[allow(unsafe_code)]
 pub(crate) mod host;
 #[cfg(test)]
@@ -26,9 +27,15 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+#[cfg(test)]
+use crate::host::{BxgHostCallbacks, CallbackHost, CallbackRoundTripper};
 #[cfg(not(test))]
-use crate::host::BxgHostCallbacks;
-use crate::host::{CallbackHost, CallbackRoundTripper};
+use core_runtime::native_http::{NativeHttpConfig, NativeHttpTransport};
+
+#[cfg(test)]
+pub(crate) type ClientTransport = CallbackRoundTripper;
+#[cfg(not(test))]
+pub(crate) type ClientTransport = NativeHttpTransport;
 use core_model::{CoreConfig, CoreError, DeviceDescriptor, DeviceProfile, GoTime};
 use core_playback::{CancellationToken as PlaybackCancellationToken, PlaybackIdentityCache};
 use core_runtime::{CoreRuntime, RuntimeLimits};
@@ -181,8 +188,9 @@ fn normalize_timeout_ms(value: u64, default: u64, min: u64, max: u64) -> u64 {
 struct Client {
     device: DeviceDescriptor,
     profile: Mutex<Option<DeviceProfile>>,
-    runtime: CoreRuntime<CallbackRoundTripper>,
-    transport: Arc<CallbackRoundTripper>,
+    runtime: CoreRuntime<ClientTransport>,
+    transport: Arc<ClientTransport>,
+    #[cfg(test)]
     host: Option<Arc<CallbackHost>>,
     builtin_signer: Arc<core_runtime::protocol::V103BuiltinSignatureBackend>,
     media_proxy: media_proxy::MediaProxyManager,
@@ -416,6 +424,7 @@ impl Client {
                 self.cancel_active_playback();
                 self.runtime.runtime().cancel_all();
                 self.runtime.runtime().cancel_prefetch();
+                #[cfg(test)]
                 if let Some(host) = &self.host {
                     host.cancel_all();
                 }
@@ -428,8 +437,13 @@ impl Client {
                 Ok(Value::String(String::new()))
             }
             "ResetNetworkPool" => {
+                #[cfg(test)]
                 self.transport
                     .reset_native_pool()
+                    .map_err(api_error_from_core)?;
+                #[cfg(not(test))]
+                self.transport
+                    .reset_pool()
                     .map_err(api_error_from_core)?;
                 Ok(Value::String(String::new()))
             }
@@ -438,6 +452,7 @@ impl Client {
                 self.cancel_active_playback();
                 self.runtime.runtime().cancel_all();
                 self.runtime.runtime().cancel_prefetch();
+                #[cfg(test)]
                 if let Some(host) = &self.host {
                     host.cancel_all();
                 }
@@ -603,11 +618,12 @@ fn create_client(
     device_json: &str,
     profile_json: &str,
     config_json: &str,
-    callbacks: Option<BxgHostCallbacks>,
-    use_native_transport: bool,
+    #[cfg(test)] callbacks: Option<BxgHostCallbacks>,
+    #[cfg(test)] use_native_transport: bool,
 ) -> ApiResult<Value> {
-    // Own a valid host context before parsing the profile so failed client
-    // construction still releases the platform adapter exactly once.
+    // Tests may supply a host adapter to exercise the callback ABI. Production
+    // builds use NativeHttpTransport directly and do not compile callback code.
+    #[cfg(test)]
     let host = callbacks
         .map(CallbackHost::new)
         .transpose()
@@ -685,6 +701,7 @@ fn create_client(
     };
 
     let timeout_ms = Arc::new(AtomicU64::new(initial_timeout_ms));
+    #[cfg(test)]
     let transport = match host.clone() {
         Some(host) => Arc::new(CallbackRoundTripper::new(
             Some(host),
@@ -693,16 +710,25 @@ fn create_client(
         None if use_native_transport => Arc::new(
             CallbackRoundTripper::new_native(
                 Arc::clone(&timeout_ms),
-                core_runtime::native_http::NativeHttpConfig {
+                NativeHttpConfig {
                     connect_timeout,
                     proxy_url: client_config.proxy_url.clone(),
-                    ..core_runtime::native_http::NativeHttpConfig::default()
+                    ..NativeHttpConfig::default()
                 },
             )
             .map_err(api_error_from_core)?,
         ),
         None => Arc::new(CallbackRoundTripper::new(None, Arc::clone(&timeout_ms))),
     };
+    #[cfg(not(test))]
+    let transport = Arc::new(
+        NativeHttpTransport::new(NativeHttpConfig {
+            connect_timeout,
+            proxy_url: client_config.proxy_url.clone(),
+            ..NativeHttpConfig::default()
+        })
+        .map_err(api_error_from_core)?,
+    );
     let config = CoreConfig {
         request_timeout_ms: initial_timeout_ms as i64,
         max_concurrent_requests: max_concurrent_requests as i64,
@@ -731,6 +757,7 @@ fn create_client(
         profile: Mutex::new(profile),
         runtime,
         transport,
+        #[cfg(test)]
         host,
         builtin_signer: Arc::new(core_runtime::protocol::V103BuiltinSignatureBackend::new()),
         media_proxy: media_proxy::MediaProxyManager::default(),
@@ -815,6 +842,7 @@ fn close_client(handle: u64, grace_ms: u32) -> ApiResult<Value> {
     // cancellation of Rust operations or the start of the shared Close deadline.
     client.runtime.runtime().cancel_all();
     client.runtime.runtime().cancel_prefetch();
+    #[cfg(test)]
     if let Some(host) = &client.host {
         host.cancel_all();
     }
@@ -826,6 +854,7 @@ fn close_client(handle: u64, grace_ms: u32) -> ApiResult<Value> {
         // Still close Core's transport/runtime and notify the host even when a
         // previously admitted C-ABI caller outlives the grace deadline.
         let _ = client.runtime.close(Duration::ZERO);
+        #[cfg(test)]
         if let Some(host) = &client.host {
             host.close();
         }
@@ -846,7 +875,9 @@ fn close_client(handle: u64, grace_ms: u32) -> ApiResult<Value> {
             "The client is closed; runtime operations or callbacks did not drain before the grace deadline.",
         ));
     }
+    #[cfg(test)]
     let remaining = deadline.saturating_duration_since(Instant::now());
+    #[cfg(test)]
     if let Some(host) = &client.host {
         if !host.wait_for_close(remaining) {
             return Err(ApiError::new(
@@ -1302,7 +1333,14 @@ pub(crate) fn invoke_create_with_config(
     profile_json: &str,
     config_json: &str,
 ) -> ApiResult<Value> {
-    create_client(device_json, profile_json, config_json, None, true)
+    #[cfg(test)]
+    {
+        create_client(device_json, profile_json, config_json, None, true)
+    }
+    #[cfg(not(test))]
+    {
+        create_client(device_json, profile_json, config_json)
+    }
 }
 
 #[cfg(test)]

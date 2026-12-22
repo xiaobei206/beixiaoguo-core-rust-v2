@@ -26,6 +26,67 @@ use rpc_http::{
 use serde_json::{Value, json};
 use zeroize::Zeroizing;
 
+trait MediaProxyTransportExt: RoundTripper + Send + Sync + 'static {
+    fn round_trip_media(
+        &self,
+        request: &HttpRequest,
+        cancellation: &CancellationToken,
+        deadline: Instant,
+        limits: TransportLimits,
+    ) -> Result<HttpResponse, core_model::CoreError>;
+
+    fn into_native_transport(
+        self: Arc<Self>,
+    ) -> Option<Arc<core_runtime::native_http::NativeHttpTransport>>;
+}
+
+#[cfg(test)]
+impl MediaProxyTransportExt for super::ClientTransport {
+    fn round_trip_media(
+        &self,
+        request: &HttpRequest,
+        cancellation: &CancellationToken,
+        deadline: Instant,
+        limits: TransportLimits,
+    ) -> Result<HttpResponse, core_model::CoreError> {
+        match self.native_transport() {
+            Some(native) => native.round_trip_media(request, cancellation, deadline, limits),
+            None => self.round_trip(request, cancellation, deadline, limits),
+        }
+    }
+
+    fn into_native_transport(
+        self: Arc<Self>,
+    ) -> Option<Arc<core_runtime::native_http::NativeHttpTransport>> {
+        self.native_transport().cloned()
+    }
+}
+
+#[cfg(not(test))]
+impl MediaProxyTransportExt for super::ClientTransport {
+    fn round_trip_media(
+        &self,
+        request: &HttpRequest,
+        cancellation: &CancellationToken,
+        deadline: Instant,
+        limits: TransportLimits,
+    ) -> Result<HttpResponse, core_model::CoreError> {
+        core_runtime::native_http::NativeHttpTransport::round_trip_media(
+            self,
+            request,
+            cancellation,
+            deadline,
+            limits,
+        )
+    }
+
+    fn into_native_transport(
+        self: Arc<Self>,
+    ) -> Option<Arc<core_runtime::native_http::NativeHttpTransport>> {
+        Some(self)
+    }
+}
+
 const MEDIA_ID: &str = "stream";
 const MAX_URL_BYTES: usize = 8192;
 const MAX_MEDIA_BYTES: u64 = 64 * 1024 * 1024 * 1024;
@@ -494,7 +555,7 @@ impl MediaProxyManager {
 
     fn build_host_source(
         upstream_url: &str,
-        transport: Arc<super::host::CallbackRoundTripper>,
+        transport: Arc<super::ClientTransport>,
         timeout_ms: Arc<AtomicU64>,
         cenc_key: Option<Zeroizing<[u8; 16]>>,
         stream_cancel: CancellationToken,
@@ -521,7 +582,7 @@ impl MediaProxyManager {
     pub(crate) fn register_stream(
         &self,
         upstream_url: &str,
-        transport: Arc<super::host::CallbackRoundTripper>,
+        transport: Arc<super::ClientTransport>,
         timeout_ms: Arc<AtomicU64>,
     ) -> Result<MediaProxyStreamInfo, MediaProxyError> {
         let _closed = lock_unpoison(&self.closed);
@@ -637,7 +698,7 @@ impl MediaProxyManager {
     pub(crate) fn start(
         &self,
         upstream_url: &str,
-        transport: Arc<super::host::CallbackRoundTripper>,
+        transport: Arc<super::ClientTransport>,
         timeout_ms: Arc<AtomicU64>,
     ) -> Result<MediaProxyInfo, MediaProxyError> {
         let _closed = lock_unpoison(&self.closed);
@@ -902,7 +963,7 @@ struct CachedMediaMetadata {
 }
 
 struct HostMediaSource {
-    transport: Arc<super::host::CallbackRoundTripper>,
+    transport: Arc<super::ClientTransport>,
     upstream_url: String,
     timeout_ms: Arc<AtomicU64>,
     cenc_key: Option<Zeroizing<[u8; 16]>>,
@@ -1375,7 +1436,7 @@ impl MediaSource for HostMediaSource {
         range: ByteRange,
         context: &OperationContext,
     ) -> MediaStreamFuture {
-        let Some(native) = self.transport.native_transport().cloned() else {
+        let Some(native) = Arc::clone(&self.transport).into_native_transport() else {
             return Box::pin(async { Ok(None) });
         };
         {
@@ -1906,7 +1967,7 @@ impl<R: Read + Seek> Seek for ProxyMediaReader<R> {
 
 #[allow(clippy::too_many_arguments)]
 fn exchange_following_https_redirects(
-    transport: &super::host::CallbackRoundTripper,
+    transport: &super::ClientTransport,
     initial_url: &str,
     method: &str,
     range: Option<(u64, u64)>,
@@ -1956,17 +2017,11 @@ fn exchange_following_https_redirects(
                     _ = stop_watch.cancelled() => {}
                 }
             });
-            let result = match transport.native_transport() {
-                Some(native) => native.round_trip_media(&request, &combined, deadline, limits),
-                None => transport.round_trip(&request, &combined, deadline, limits),
-            };
+            let result = transport.round_trip_media(&request, &combined, deadline, limits);
             stop_watcher.cancel();
             result
         } else {
-            match transport.native_transport() {
-                Some(native) => native.round_trip_media(&request, cancellation, deadline, limits),
-                None => transport.round_trip(&request, cancellation, deadline, limits),
-            }
+            transport.round_trip_media(&request, cancellation, deadline, limits)
         }
         .map_err(|error| {
             if cancellation.is_cancelled()
@@ -2093,7 +2148,7 @@ fn normalize_https_url_path(url: &str) -> Option<String> {
 }
 
 struct HostRangeReader {
-    transport: Arc<super::host::CallbackRoundTripper>,
+    transport: Arc<super::ClientTransport>,
     upstream_url: String,
     timeout_ms: Arc<AtomicU64>,
     cancellation: CancellationToken,
