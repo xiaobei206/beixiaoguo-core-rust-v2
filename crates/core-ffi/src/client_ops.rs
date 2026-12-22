@@ -401,6 +401,9 @@ impl core_playback::V103LegacySigner for FfiV103LegacySigner {
             .map_err(|_| core_playback::PlaybackError::Signature)?;
         request.url = signature.url;
         for (name, value) in signature.headers {
+            request
+                .headers
+                .retain(|existing, _| !existing.eq_ignore_ascii_case(&name));
             request.headers.insert(name, value);
         }
         request.signing = core_playback::PlaybackSigningMode::PreSigned;

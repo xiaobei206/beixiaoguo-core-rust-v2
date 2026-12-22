@@ -231,52 +231,24 @@ impl CencCipher {
     /// Subsample decryptors call this for the whole encrypted byte stream before
     /// modifying any clear/encrypted region in the caller-owned sample buffer.
     pub fn validate_range(&self, offset: u64, len: u64) -> Result<(), MediaError> {
-        if len == 0 {
-            return Ok(());
-        }
-        let end = offset.checked_add(len).ok_or(MediaError::CounterOverflow)?;
-        let last_offset = end.checked_sub(1).ok_or(MediaError::CounterOverflow)?;
-        let initial = u128::from_be_bytes(self.initial_counter);
-        let last_block = u128::from(last_offset / AES_BLOCK_BYTES as u64);
-        initial
-            .checked_add(last_block)
-            .ok_or(MediaError::CounterOverflow)?;
-        initial
-            .checked_add(u128::from(offset / AES_BLOCK_BYTES as u64))
-            .ok_or(MediaError::CounterOverflow)?;
-        Ok(())
+        validate_counter_range(self.initial_counter, offset, len)
     }
 
     /// XORs the CTR keystream beginning at any sample-relative byte offset.
     pub fn apply_at(&self, offset: u64, bytes: &mut [u8]) -> Result<(), MediaError> {
-        if bytes.is_empty() {
-            return Ok(());
-        }
-        // Preflight the full half-open byte range before mutating the caller's buffer.
-        let len = u64::try_from(bytes.len()).map_err(|_| MediaError::CounterOverflow)?;
-        self.validate_range(offset, len)?;
-        let initial = u128::from_be_bytes(self.initial_counter);
-        let mut counter = initial
-            .checked_add(u128::from(offset / AES_BLOCK_BYTES as u64))
-            .ok_or(MediaError::CounterOverflow)?;
-        let mut stream_index = usize::try_from(offset % AES_BLOCK_BYTES as u64)
-            .map_err(|_| MediaError::InvalidInput("invalid block offset"))?;
-        let mut done = 0usize;
-        while done < bytes.len() {
-            let ctr_bytes = counter.to_be_bytes();
-            let mut stream = GenericArray::clone_from_slice(&ctr_bytes);
-            self.cipher.encrypt_block(&mut stream);
-            let n = (AES_BLOCK_BYTES - stream_index).min(bytes.len() - done);
-            for i in 0..n {
-                bytes[done + i] ^= stream[stream_index + i];
-            }
-            done += n;
-            stream_index = 0;
-            if done < bytes.len() {
-                counter = counter.checked_add(1).ok_or(MediaError::CounterOverflow)?;
-            }
-        }
-        Ok(())
+        apply_ctr_blocks(&self.cipher, self.initial_counter, offset, bytes)
+    }
+
+    /// Applies AES-CTR with a caller-owned, pre-expanded AES-128 key schedule.
+    /// The full counter range is validated before any byte is changed.
+    pub fn apply_with_aes128(
+        cipher: &Aes128,
+        iv: &[u8],
+        offset: u64,
+        bytes: &mut [u8],
+    ) -> Result<(), MediaError> {
+        let initial_counter = normalize_iv(iv)?;
+        apply_ctr_blocks(cipher, initial_counter, offset, bytes)
     }
 
     /// Applies ISO/IEC 23001-7 `cenc` whole-sample AES-CTR semantics at a sample-relative offset.
@@ -285,6 +257,107 @@ impl CencCipher {
         self.apply_at(offset, bytes)
     }
 }
+fn validate_counter_range(
+    initial_counter: [u8; AES_BLOCK_BYTES],
+    offset: u64,
+    len: u64,
+) -> Result<(), MediaError> {
+    if len == 0 {
+        return Ok(());
+    }
+    let end = offset.checked_add(len).ok_or(MediaError::CounterOverflow)?;
+    let last_offset = end.checked_sub(1).ok_or(MediaError::CounterOverflow)?;
+    let initial = u128::from_be_bytes(initial_counter);
+    initial
+        .checked_add(u128::from(last_offset / AES_BLOCK_BYTES as u64))
+        .ok_or(MediaError::CounterOverflow)?;
+    initial
+        .checked_add(u128::from(offset / AES_BLOCK_BYTES as u64))
+        .ok_or(MediaError::CounterOverflow)?;
+    Ok(())
+}
+
+fn apply_ctr_blocks(
+    cipher: &Aes128,
+    initial_counter: [u8; AES_BLOCK_BYTES],
+    offset: u64,
+    bytes: &mut [u8],
+) -> Result<(), MediaError> {
+    const BATCH_BLOCKS: usize = 8;
+    const BATCH_BYTES: usize = AES_BLOCK_BYTES * BATCH_BLOCKS;
+
+    if bytes.is_empty() {
+        return Ok(());
+    }
+    let len = u64::try_from(bytes.len()).map_err(|_| MediaError::CounterOverflow)?;
+    validate_counter_range(initial_counter, offset, len)?;
+
+    let initial = u128::from_be_bytes(initial_counter);
+    let mut counter = initial
+        .checked_add(u128::from(offset / AES_BLOCK_BYTES as u64))
+        .ok_or(MediaError::CounterOverflow)?;
+    let mut stream_index = usize::try_from(offset % AES_BLOCK_BYTES as u64)
+        .map_err(|_| MediaError::InvalidInput("invalid block offset"))?;
+    let mut done = 0usize;
+
+    if stream_index != 0 {
+        let mut stream = GenericArray::clone_from_slice(&counter.to_be_bytes());
+        cipher.encrypt_block(&mut stream);
+        let n = (AES_BLOCK_BYTES - stream_index).min(bytes.len());
+        for (dst, key_byte) in bytes[..n]
+            .iter_mut()
+            .zip(&stream[stream_index..stream_index + n])
+        {
+            *dst ^= *key_byte;
+        }
+        done = n;
+        stream_index = 0;
+        if done < bytes.len() {
+            counter = counter.checked_add(1).ok_or(MediaError::CounterOverflow)?;
+        }
+    }
+
+    while bytes.len() - done >= BATCH_BYTES {
+        let mut blocks = [GenericArray::default(); BATCH_BLOCKS];
+        for (index, block) in blocks.iter_mut().enumerate() {
+            let block_counter = counter
+                .checked_add(index as u128)
+                .ok_or(MediaError::CounterOverflow)?;
+            *block = GenericArray::from(block_counter.to_be_bytes());
+        }
+        cipher.encrypt_blocks(&mut blocks);
+        for (index, block) in blocks.iter().enumerate() {
+            let start = done + index * AES_BLOCK_BYTES;
+            for (dst, key_byte) in bytes[start..start + AES_BLOCK_BYTES]
+                .iter_mut()
+                .zip(block.iter())
+            {
+                *dst ^= *key_byte;
+            }
+        }
+        done += BATCH_BYTES;
+        if done < bytes.len() {
+            counter = counter
+                .checked_add(BATCH_BLOCKS as u128)
+                .ok_or(MediaError::CounterOverflow)?;
+        }
+    }
+
+    while done < bytes.len() {
+        let mut stream = GenericArray::clone_from_slice(&counter.to_be_bytes());
+        cipher.encrypt_block(&mut stream);
+        let n = (AES_BLOCK_BYTES - stream_index).min(bytes.len() - done);
+        for (dst, key_byte) in bytes[done..done + n].iter_mut().zip(&stream[..n]) {
+            *dst ^= *key_byte;
+        }
+        done += n;
+        if done < bytes.len() {
+            counter = counter.checked_add(1).ok_or(MediaError::CounterOverflow)?;
+        }
+    }
+    Ok(())
+}
+
 fn normalize_iv(iv: &[u8]) -> Result<[u8; AES_BLOCK_BYTES], MediaError> {
     let mut value = [0u8; AES_BLOCK_BYTES];
     match iv.len() {
@@ -465,8 +538,9 @@ impl<R: Read + Seek> Seek for CencReader<R> {
 
 #[cfg(test)]
 mod tests {
+    use aes::cipher::KeyInit;
     use super::{
-        CencCipher, CencReader, DecryptRequest, MediaError, MediaLimits, decrypt_range,
+        Aes128, CencCipher, CencReader, DecryptRequest, MediaError, MediaLimits, decrypt_range,
         parse_box_tree,
     };
     use std::error::Error;
@@ -482,6 +556,37 @@ mod tests {
         0x00,
     ];
     const PLAINTEXT: &[u8] = b"BXG synthetic M5 media payload; no real title, account, or content. Random seek and Byte Range must stay byte-exact across AES-CTR blocks! End.";
+    #[test]
+    fn ctr_batched_transform_roundtrips_unaligned_multi_block_ranges() {
+        let cipher = CencCipher::new(&KEY, &IV).unwrap();
+        let original = (0..517).map(|index| (index * 37 % 256) as u8).collect::<Vec<_>>();
+        let mut transformed = original.clone();
+
+        cipher.apply_at(3, &mut transformed[3..]).unwrap();
+        assert_ne!(transformed, original);
+        cipher.apply_at(3, &mut transformed[3..]).unwrap();
+        assert_eq!(transformed, original);
+
+        let preexpanded = Aes128::new_from_slice(&KEY).unwrap();
+        let mut direct = original[3..].to_vec();
+        CencCipher::apply_with_aes128(&preexpanded, &IV, 3, &mut direct).unwrap();
+        let mut via_cipher = original[3..].to_vec();
+        cipher.apply_at(3, &mut via_cipher).unwrap();
+        assert_eq!(direct, via_cipher);
+    }
+
+    #[test]
+    fn ctr_counter_overflow_is_rejected_before_buffer_mutation() {
+        let cipher = CencCipher::new(&KEY, &[0xff; AES_BLOCK_BYTES]).unwrap();
+        let mut bytes = [0x5a; AES_BLOCK_BYTES + 1];
+        let original = bytes;
+        assert!(matches!(
+            cipher.apply_at(0, &mut bytes),
+            Err(MediaError::CounterOverflow)
+        ));
+        assert_eq!(bytes, original);
+    }
+
     const CIPHER_HEX: &str = "9b2863ac22f5952cc852b8af1b307a1c583af7de70f45658b08a9a2bec655f5321739bfd6999291e4dbea7095ad430350d96f02543ae71154e172e0b830abae121413d295e9a9fc07886a6279d14770e258c950592016f56f0a7f3ec1de651aa5a486f0e19be75c300fcd77554acd24fa8f1ed07efb74a9b6a4d14c41565ea81bde136d727c7396899181ff9ad7757";
     const BOX_HEX: &str = "000000106674797069736f6d00000000000000306d6f6f760000000c6d766864000000000000001c7472616b000000146d6469610000000c68646c7200000000";
     fn unhex(s: &str) -> Result<Vec<u8>, Box<dyn Error>> {

@@ -11,6 +11,8 @@ use crate::mp4_cenc::{
 use crate::{
     AES_BLOCK_BYTES, CencCipher, DEFAULT_MAX_CHUNK_BYTES, MediaError, MediaLimits, parse_box_tree,
 };
+use aes::Aes128;
+use aes::cipher::KeyInit;
 use std::collections::HashMap;
 use std::io::{self, BufReader, Read, Seek, SeekFrom};
 use std::sync::Arc;
@@ -304,7 +306,8 @@ impl CencMp4Index {
 /// advanced with cursors, so per-chunk work is linear in the overlapping entries.
 pub struct CencStreamTransform {
     index: Arc<CencMp4Index>,
-    key: Option<Zeroizing<[u8; AES_BLOCK_BYTES]>>,
+    _key: Option<Zeroizing<[u8; AES_BLOCK_BYTES]>>,
+    cipher: Option<Aes128>,
     position: u64,
     patch_cursor: usize,
     sample_cursor: usize,
@@ -324,6 +327,12 @@ impl CencStreamTransform {
                 "protected MP4 stream cannot be opened without its CENC key",
             ));
         }
+        let cipher = key
+            .map(|value| {
+                Aes128::new_from_slice(value)
+                    .map_err(|_| MediaError::InvalidInput("AES-128 key must be 16 bytes"))
+            })
+            .transpose()?;
         let patch_cursor = index.metadata_patches.partition_point(|patch| {
             patch.offset.saturating_add(patch.bytes.len() as u64) <= start_offset
         });
@@ -332,7 +341,8 @@ impl CencStreamTransform {
             .partition_point(|sample| sample.offset.saturating_add(sample.size) <= start_offset);
         Ok(Self {
             index,
-            key: key.map(|value| Zeroizing::new(*value)),
+            _key: key.map(|value| Zeroizing::new(*value)),
+            cipher,
             position: start_offset,
             patch_cursor,
             sample_cursor,
@@ -341,6 +351,87 @@ impl CencStreamTransform {
 
     pub fn position(&self) -> u64 {
         self.position
+    }
+
+    /// Reports whether the next contiguous chunk overlaps a metadata patch or encrypted sample.
+    pub fn next_chunk_needs_transform(&self, len: usize) -> bool {
+        if len == 0 {
+            return false;
+        }
+        let end = self.position.saturating_add(len as u64);
+        if self
+            .index
+            .metadata_patches
+            .get(self.patch_cursor)
+            .is_some_and(|patch| patch.offset < end)
+        {
+            return true;
+        }
+        self.index
+            .samples
+            .get(self.sample_cursor)
+            .is_some_and(|sample| sample.offset < end)
+    }
+
+    /// Advances over a verified-clear contiguous range without modifying its bytes.
+    /// Rejects ranges that overlap metadata patches or encrypted samples.
+    pub fn advance_clear(&mut self, len: usize) -> io::Result<()> {
+        if len == 0 {
+            return Ok(());
+        }
+        let start = self.position;
+        let end = start
+            .checked_add(len as u64)
+            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "stream range overflow"))?;
+        if end > self.index.file_length {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "stream chunk exceeds indexed media length",
+            ));
+        }
+
+        let mut patch_cursor = self.patch_cursor;
+        while let Some(patch) = self.index.metadata_patches.get(patch_cursor) {
+            let patch_end = patch
+                .offset
+                .checked_add(patch.bytes.len() as u64)
+                .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "patch end overflow"))?;
+            if patch_end <= start {
+                patch_cursor += 1;
+                continue;
+            }
+            if patch.offset < end {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    "clear stream chunk overlaps metadata patch",
+                ));
+            }
+            break;
+        }
+
+        let mut sample_cursor = self.sample_cursor;
+        while let Some(sample) = self.index.samples.get(sample_cursor) {
+            let sample_end = sample
+                .offset
+                .checked_add(sample.size)
+                .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "sample end overflow"))?;
+            if sample_end <= start {
+                sample_cursor += 1;
+                continue;
+            }
+            if sample.offset < end {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    "clear stream chunk overlaps encrypted sample",
+                ));
+            }
+            break;
+        }
+
+        self.patch_cursor = patch_cursor;
+        self.sample_cursor = sample_cursor;
+        self.position = end;
+        Ok(())
     }
 
     /// Transforms the next contiguous chunk in place and advances its absolute offset.
@@ -411,7 +502,7 @@ impl CencStreamTransform {
                 let output_end = usize::try_from(overlap_end - start)
                     .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "sample output end"))?;
                 decrypt_sample_overlap(
-                    self.key.as_deref(),
+                    self.cipher.as_ref(),
                     sample,
                     overlap_start,
                     &mut bytes[output_start..output_end],
@@ -432,7 +523,8 @@ impl CencStreamTransform {
 pub struct CencMp4Reader<R> {
     source: BufReader<R>,
     index: Arc<CencMp4Index>,
-    key: Option<Zeroizing<[u8; AES_BLOCK_BYTES]>>,
+    _key: Option<Zeroizing<[u8; AES_BLOCK_BYTES]>>,
+    cipher: Option<Aes128>,
     position: u64,
     source_position: Option<u64>,
 }
@@ -442,20 +534,25 @@ impl<R: Read + Seek> CencMp4Reader<R> {
         let mut source = BufReader::with_capacity(STREAM_BUFFER_BYTES, source);
         let index = Arc::new(CencMp4Index::build_from_reader(&mut source, false)?);
         source.seek(SeekFrom::Start(0))?;
+        let cipher = Aes128::new_from_slice(key)
+            .map_err(|_| MediaError::InvalidInput("AES-128 key must be 16 bytes"))?;
         Ok(Self {
             source,
             index,
-            key: Some(Zeroizing::new(*key)),
+            _key: Some(Zeroizing::new(*key)),
+            cipher: Some(cipher),
             position: 0,
             source_position: Some(0),
         })
     }
 
     pub fn from_index(source: R, index: Arc<CencMp4Index>, key: &[u8; AES_BLOCK_BYTES]) -> Self {
+        let cipher = Aes128::new_from_slice(key).ok();
         Self {
             source: BufReader::with_capacity(STREAM_BUFFER_BYTES, source),
             index,
-            key: Some(Zeroizing::new(*key)),
+            _key: Some(Zeroizing::new(*key)),
+            cipher,
             position: 0,
             source_position: None,
         }
@@ -471,7 +568,8 @@ impl<R: Read + Seek> CencMp4Reader<R> {
         Ok(Self {
             source: BufReader::with_capacity(STREAM_BUFFER_BYTES, source),
             index,
-            key: None,
+            _key: None,
+            cipher: None,
             position: 0,
             source_position: None,
         })
@@ -493,12 +591,12 @@ impl<R: Read + Seek> CencMp4Reader<R> {
         absolute_start: u64,
         bytes: &mut [u8],
     ) -> io::Result<()> {
-        decrypt_sample_overlap(self.key.as_deref(), sample, absolute_start, bytes)
+        decrypt_sample_overlap(self.cipher.as_ref(), sample, absolute_start, bytes)
     }
 }
 
 fn decrypt_sample_overlap(
-    key: Option<&[u8; AES_BLOCK_BYTES]>,
+    cipher: Option<&Aes128>,
     sample: &EncryptedSample,
     absolute_start: u64,
     bytes: &mut [u8],
@@ -509,18 +607,15 @@ fn decrypt_sample_overlap(
     let relative_end = relative_start
         .checked_add(bytes.len() as u64)
         .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "sample range overflow"))?;
-    let key = key.ok_or_else(|| {
+    let cipher = cipher.ok_or_else(|| {
         io::Error::new(
             io::ErrorKind::InvalidData,
             "missing key for encrypted MP4 sample",
         )
     })?;
-    let cipher = CencCipher::new(key, &sample.encryption.iv)
-        .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
 
     if sample.encryption.subsamples.is_empty() {
-        cipher
-            .apply_at_iso23001_7(relative_start, bytes)
+        CencCipher::apply_with_aes128(cipher, &sample.encryption.iv, relative_start, bytes)
             .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
         return Ok(());
     }
@@ -549,9 +644,13 @@ fn decrypt_sample_overlap(
                 .ok_or_else(|| {
                     io::Error::new(io::ErrorKind::InvalidData, "cipher offset overflow")
                 })?;
-            cipher
-                .apply_at_iso23001_7(cipher_offset, &mut bytes[output_start..output_end])
-                .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
+            CencCipher::apply_with_aes128(
+                cipher,
+                &sample.encryption.iv,
+                cipher_offset,
+                &mut bytes[output_start..output_end],
+            )
+            .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
         }
         sample_cursor = encrypted_end;
         cipher_cursor = cipher_cursor
@@ -2949,6 +3048,44 @@ mod stream_transform_tests {
         transform.transform_chunk(&mut second).unwrap();
         assert_eq!(&second, b"BCD89");
         assert_eq!(transform.position(), 10);
+    }
+
+    #[test]
+    fn clear_chunks_advance_without_touching_adjacent_metadata_patches() {
+        let index = Arc::new(CencMp4Index {
+            file_length: 16,
+            samples: Vec::new(),
+            metadata_patches: vec![MetadataPatch {
+                offset: 8,
+                bytes: b"ABCD".to_vec(),
+            }],
+            has_protected_tracks: false,
+        });
+        let mut transform = CencStreamTransform::new(index, None, 0).unwrap();
+        assert!(!transform.next_chunk_needs_transform(8));
+        transform.advance_clear(8).unwrap();
+        assert_eq!(transform.position(), 8);
+        assert!(transform.next_chunk_needs_transform(1));
+        assert!(transform.advance_clear(1).is_err());
+        assert_eq!(transform.position(), 8);
+
+        let mut patch = b"x".to_vec();
+        transform.transform_chunk(&mut patch).unwrap();
+        assert_eq!(&patch, b"A");
+        assert_eq!(transform.position(), 9);
+    }
+
+    #[test]
+    fn clear_chunk_advance_rejects_overflow_without_moving_position() {
+        let index = Arc::new(CencMp4Index {
+            file_length: u64::MAX,
+            samples: Vec::new(),
+            metadata_patches: Vec::new(),
+            has_protected_tracks: false,
+        });
+        let mut transform = CencStreamTransform::new(index, None, u64::MAX - 1).unwrap();
+        assert!(transform.advance_clear(2).is_err());
+        assert_eq!(transform.position(), u64::MAX - 1);
     }
 
     #[test]

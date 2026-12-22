@@ -102,6 +102,7 @@ impl RpcServer {
                             let source = Arc::clone(&media_source);
                             let connection_runtime = runtime.clone();
                             let connection_options = options.clone();
+                            let header_read_timeout = connection_options.read_timeout;
                             connections.spawn(async move {
                                 let _connection_permit = connection_permit;
                                 let service = service_fn(move |request| {
@@ -136,7 +137,7 @@ impl RpcServer {
                                 let _ = http1::Builder::new()
                                     .timer(TokioTimer::new())
                                     .keep_alive(true)
-                                    .header_read_timeout(Duration::from_secs(15))
+                                    .header_read_timeout(header_read_timeout)
                                     .serve_connection(TokioIo::new(socket), service)
                                     .await;
                             });

@@ -12,7 +12,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
-use bytes::Bytes;
+use bytes::{Bytes, BytesMut};
 use core_media::mp4_cenc_stream::{CencMp4Index, CencMp4Reader, CencStreamTransform};
 use core_runtime::protocol::{
     CancellationToken, HttpRequest, HttpResponse, RoundTripper, TransportLimits,
@@ -511,6 +511,7 @@ impl MediaProxyManager {
             init_lock: Mutex::new(()),
             cached: Mutex::new(None),
             diagnostics,
+            streamed_bytes: Arc::new(AtomicU64::new(0)),
             range_cache: Arc::new(Mutex::new(RangeCache::default())),
         })
     }
@@ -753,9 +754,17 @@ impl MediaProxyManager {
             Some(source) => {
                 let diagnostic = lock_unpoison(&source.diagnostics).clone();
                 let cache = lock_unpoison(&source.range_cache);
-                format_diagnostics(&diagnostic, &cache)
+                format_diagnostics(
+                    &diagnostic,
+                    &cache,
+                    source.streamed_bytes.load(Ordering::Relaxed),
+                )
             }
-            None => format_diagnostics(&ProxyDiagnosticState::default(), &RangeCache::default()),
+            None => format_diagnostics(
+                &ProxyDiagnosticState::default(),
+                &RangeCache::default(),
+                0,
+            ),
         }
     }
 
@@ -804,13 +813,18 @@ impl MediaProxyManager {
     }
 }
 
-fn format_diagnostics(diagnostic: &ProxyDiagnosticState, cache: &RangeCache) -> Value {
+fn format_diagnostics(
+    diagnostic: &ProxyDiagnosticState,
+    cache: &RangeCache,
+    async_streamed_bytes: u64,
+) -> Value {
     json!({
         "stage": diagnostic.stage, "last_error": diagnostic.last_error,
         "source_length_bytes": diagnostic.source_length, "content_type": diagnostic.content_type,
         "cenc_key_registered": diagnostic.cenc_key_registered, "cenc_index_ready": diagnostic.cenc_index_ready,
         "sample_count": diagnostic.sample_count, "subsample_count": diagnostic.subsample_count,
-        "clear_bytes": diagnostic.clear_bytes, "streamed_bytes": diagnostic.streamed_bytes,
+        "clear_bytes": diagnostic.clear_bytes,
+        "streamed_bytes": diagnostic.streamed_bytes.saturating_add(async_streamed_bytes),
         "encrypted_bytes": diagnostic.encrypted_bytes,
         "max_sample_size": diagnostic.max_sample_size, "max_subsamples_per_sample": diagnostic.max_subsamples_per_sample,
         "metadata_patch_count": diagnostic.metadata_patch_count, "first_sample_offset": diagnostic.first_sample_offset,
@@ -890,6 +904,7 @@ struct HostMediaSource {
     init_lock: Mutex<()>,
     cached: Mutex<Option<CachedMediaMetadata>>,
     diagnostics: Arc<Mutex<ProxyDiagnosticState>>,
+    streamed_bytes: Arc<AtomicU64>,
     range_cache: Arc<Mutex<RangeCache>>,
 }
 
@@ -1448,6 +1463,7 @@ impl MediaSource for HostMediaSource {
                 stream_cancel: source.stream_cancel.clone(),
                 close_token: native.close_token(),
                 diagnostics: Arc::clone(&source.diagnostics),
+                streamed_bytes: Arc::clone(&source.streamed_bytes),
                 chunk_idle_timeout: Duration::from_millis(STREAM_CHUNK_IDLE_TIMEOUT_MS),
                 done: false,
             };
@@ -1540,13 +1556,28 @@ impl MediaSource for HostMediaSource {
                         }
                         state.remaining -= bytes.len() as u64;
                         if !from_cache {
-                            let mut diagnostic = lock_unpoison(&state.diagnostics);
-                            diagnostic.streamed_bytes =
-                                diagnostic.streamed_bytes.saturating_add(bytes.len() as u64);
+                            state
+                                .streamed_bytes
+                                .fetch_add(bytes.len() as u64, Ordering::Relaxed);
                         }
                         if let Some(transform) = state.transform.as_mut() {
-                            let mut writable = bytes.to_vec();
-                            if let Err(error) = transform.transform_chunk(&mut writable) {
+                            if transform.next_chunk_needs_transform(bytes.len()) {
+                                let mut writable = match bytes.try_into_mut() {
+                                    Ok(mut_bytes) => mut_bytes,
+                                    Err(shared) => BytesMut::from(shared.as_ref()),
+                                };
+                                if let Err(error) = transform.transform_chunk(&mut writable) {
+                                    record_media_stream_error(
+                                        &state.diagnostics,
+                                        "stream_transform_failed",
+                                        "cenc_transform_chunk_failed",
+                                    );
+                                    state.done = true;
+                                    drop(state.upstream.take());
+                                    return Some((Err(error), state));
+                                }
+                                bytes = writable.freeze();
+                            } else if let Err(error) = transform.advance_clear(bytes.len()) {
                                 record_media_stream_error(
                                     &state.diagnostics,
                                     "stream_transform_failed",
@@ -1556,7 +1587,6 @@ impl MediaSource for HostMediaSource {
                                 drop(state.upstream.take());
                                 return Some((Err(error), state));
                             }
-                            bytes = Bytes::from(writable);
                         }
                         return Some((Ok(bytes), state));
                     }
@@ -1603,6 +1633,7 @@ struct NativeMediaStreamState {
     stream_cancel: CancellationToken,
     close_token: CancellationToken,
     diagnostics: Arc<Mutex<ProxyDiagnosticState>>,
+    streamed_bytes: Arc<AtomicU64>,
     chunk_idle_timeout: Duration,
     done: bool,
 }
@@ -1688,7 +1719,6 @@ async fn open_upstream_range_stream(
         let builder = client
             .get(&current_url)
             .header(reqwest::header::ACCEPT_ENCODING, "identity")
-            .header(reqwest::header::CONNECTION, "close")
             .header(
                 reqwest::header::RANGE,
                 format!("bytes={tail_start}-{}", range.end_inclusive),
@@ -2935,6 +2965,7 @@ mod native_stream_integration_tests {
             init_lock: Mutex::new(()),
             cached: Mutex::new(None),
             diagnostics: Arc::new(Mutex::new(ProxyDiagnosticState::default())),
+            streamed_bytes: Arc::new(AtomicU64::new(0)),
             range_cache: Arc::new(Mutex::new(RangeCache::default())),
         });
         (source, runtime, lease)

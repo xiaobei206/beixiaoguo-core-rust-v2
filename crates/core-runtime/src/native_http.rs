@@ -285,22 +285,21 @@ fn build_reqwest_client(
         .redirect(Policy::none())
         .connect_timeout(config.connect_timeout)
         .pool_idle_timeout(config.pool_idle_timeout)
-        // Media streams are one-shot Range transactions: never leave an
-        // abandoned partial response attached to a reusable idle pool.
+        // Reuse completed HTTP/1.1 Range/metadata connections while keeping
+        // abandoned media-body cancellation scoped to its single connection.
         .pool_max_idle_per_host(if auto_decompress {
             config.pool_max_idle_per_host
         } else {
-            0
+            config.pool_max_idle_per_host.min(8)
         })
         .tcp_nodelay(true)
         .tcp_keepalive(config.tcp_keepalive)
         .http2_adaptive_window(true)
-        .gzip(auto_decompress)
-        .brotli(auto_decompress);
+        .gzip(auto_decompress);
 
     if !auto_decompress {
-        // Media uses one shared byte-exact client. Keep abandoned bodies from
-        // tying up multiplexed HTTP/2 connections while idle pooling stays disabled.
+        // Keep media on HTTP/1.1 so a cancelled Range transaction only
+        // abandons its own socket rather than sharing a multiplexed connection.
         builder = builder.http1_only();
     }
 
