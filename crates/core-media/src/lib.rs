@@ -540,7 +540,7 @@ impl<R: Read + Seek> Seek for CencReader<R> {
 mod tests {
     use super::{
         Aes128, CencCipher, CencReader, DecryptRequest, MediaError, MediaLimits, decrypt_range,
-        parse_box_tree,
+        parse_box_tree, AES_BLOCK_BYTES,
     };
     use aes::cipher::KeyInit;
     use std::error::Error;
