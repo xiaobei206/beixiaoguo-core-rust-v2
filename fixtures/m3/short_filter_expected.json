@@ -1,0 +1,13 @@
+{
+  "items": [
+    {
+      "id": "7100000000000403",
+      "title": "Sample Filtered Series",
+      "description": "first line second line",
+      "cover_url": "https://media.example.invalid/filtered-cover.jpg",
+      "cover_expires_at": "0001-01-01T00:00:00Z",
+      "episode_count": 24
+    }
+  ],
+  "has_more": true
+}

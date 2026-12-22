@@ -1,0 +1,11 @@
+{
+  "request_timeout_ms": 15000,
+  "max_response_body_bytes": 8388608,
+  "max_profile_bytes": 65536,
+  "max_request_body_bytes": 1048576,
+  "max_concurrent_requests": 4,
+  "request_budget": 8,
+  "series_batch_request_budget": 10,
+  "person_works_request_budget": 10,
+  "playback_request_budget": 43
+}

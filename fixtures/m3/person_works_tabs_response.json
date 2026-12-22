@@ -1,0 +1,15 @@
+{
+  "code": 0,
+  "data": {
+    "tabs": [
+      {
+        "name": "全部内容",
+        "tab_type": "10",
+        "sub_tabs": [
+          {"name": "剧作", "tab_type": "20"},
+          {"name": "其他", "tab_type": "21"}
+        ]
+      }
+    ]
+  }
+}

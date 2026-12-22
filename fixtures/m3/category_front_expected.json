@@ -1,0 +1,9 @@
+{
+  "category_id": "",
+  "default_tab": 8,
+  "tabs": [
+    {"name": "All", "value": "8"},
+    {"name": "Men", "value": "1"},
+    {"name": "Women", "value": "0"}
+  ]
+}

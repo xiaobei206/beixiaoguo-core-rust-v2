@@ -1,0 +1,29 @@
+{
+  "code": "0",
+  "data": {
+    "7100000000000201": {
+      "video_data": {
+        "series_id_str": "7100000000000201",
+        "series_title": "Batch Lantern",
+        "series_intro": "A synthetic city mystery.",
+        "episode_cnt": 1,
+        "video_list": [
+          {
+            "vid": "7200000000000201",
+            "vid_index": 0,
+            "title": "Episode One",
+            "disable_play": false
+          }
+        ]
+      }
+    },
+    "7100000000000202": {
+      "video_data": {
+        "series_id": 7100000000000202,
+        "series_title": "Batch Harbor",
+        "episode_cnt": 0,
+        "video_list": []
+      }
+    }
+  }
+}

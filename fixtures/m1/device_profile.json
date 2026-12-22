@@ -1,0 +1,20 @@
+{
+  "schema_version": 1,
+  "device": {
+    "brand": "Synthetic",
+    "model": "Model-X",
+    "os_version": "17",
+    "os_api": 35,
+    "build": "BUILD.123",
+    "resolution": "2400*1080",
+    "dpi": 420,
+    "channel": "demo"
+  },
+  "cdid": "550e8400-e29b-41d4-a716-446655440000",
+  "openudid": "0011223344556677",
+  "clientudid": "550e8400-e29b-41d4-a716-446655440001",
+  "oaid": "550e8400-e29b-41d4-a716-446655440002",
+  "req_id": "550e8400-e29b-41d4-a716-446655440003",
+  "created_at": "2026-12-06T06:00:00Z",
+  "unrecognized_extension": "ignored"
+}

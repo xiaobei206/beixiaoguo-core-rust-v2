@@ -1,0 +1,33 @@
+{
+  "code": 0,
+  "data": {
+    "data_list": [
+      {
+        "video": {
+          "video_id": "7100000000000402",
+          "common": {
+            "title": "  Sample Profile Series  ",
+            "intro": "A concise public profile work.",
+            "cover": "https://media.example.invalid/profile-work-cover.jpg"
+          },
+          "stat": {
+            "hot": "701",
+            "play_cnt": 2300
+          },
+          "expand": {
+            "episode_cnt": "12",
+            "sub_title_list": [
+              {"text": "短剧"},
+              {"text": "已完结"}
+            ]
+          }
+        }
+      },
+      {"video": null}
+    ],
+    "common_list_info": {
+      "cursor": "next-page-1",
+      "has_more": true
+    }
+  }
+}

@@ -1,0 +1,17 @@
+[
+  {
+    "series_id": "7100000000000703",
+    "title": "Season Two",
+    "index": 2,
+    "cover_url": "https://media.invalid/season-two.jpg?x-expires=1796420000",
+    "episode_count": 12,
+    "status": 3
+  },
+  {
+    "series_id": "7100000000000702",
+    "title": "Season One",
+    "index": 1,
+    "cover_url": "https://media.invalid/season-one.jpg",
+    "episode_count": 10
+  }
+]

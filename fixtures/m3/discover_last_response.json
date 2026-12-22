@@ -1,0 +1,28 @@
+{
+  "code": 0,
+  "data": {
+    "has_more": false,
+    "next_offset": 0,
+    "session_id": "discovery-session-b",
+    "cell_view": {
+      "cell_data": [{
+        "video_detail": {
+          "video_detail_list": [{
+            "series_id": "7100000000000815",
+            "series_title": "Copper Lane",
+            "series_intro": "Synthetic cell-level detail card",
+            "series_cover": "https://media.example/copper.jpg",
+            "episode_cnt": 5
+          }]
+        },
+        "book_data": [{
+          "book_id": "7100000000000814",
+          "book_name": "Quiet Station",
+          "abstract": "Synthetic book synopsis",
+          "thumb_url": "https://media.example/quiet.jpg",
+          "serial_count": "31"
+        }]
+      }]
+    }
+  }
+}

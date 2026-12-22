@@ -1,0 +1,42 @@
+{
+  "provenance": "Independent synthetic vector generated with Python cryptography AES-128-CTR outside the Rust implementation. CENC 8-byte IV normalization is the 8 IV bytes followed by eight zero bytes; plaintext and key are invented test material only. No service media, credentials, identifiers, or production keys.",
+  "counter_convention": "counter block = a1a2a3a4a5a6a7a8 || 0000000000000000; increment as a 128-bit big-endian counter per AES block",
+  "key_hex": "00112233445566778899aabbccddeeff",
+  "iv_hex": "a1a2a3a4a5a6a7a8",
+  "plaintext_hex": "496e646570656e64656e742073796e74686574696320382d627974652043454e4320495620766563746f723a206f66667365747320332c2031352c20313620616e64203239206d7573742072656d61696e206578616374206163726f73732072616e646f6d207365656b732e",
+  "ciphertext_hex": "d0234151a2f87eed0179fb6dcfaa190268c679b20d7e3eb6c9ed61c6f3ad1c6c64839dfc57a7038ecc7b494a4a2d1c788babec3b031d8768a0ef8923e8df9a98e6d05c264d5af250625e9d0929ce0b40f742340325ae279746cc04937e9785bdc6095caf10b844cb0b68b443",
+  "source_prefix_hex": "f1e2d3c4b5a697887766554433",
+  "source_suffix_hex": "9aa9b8c7d6e5",
+  "source_offset": 13,
+  "source_hex": "f1e2d3c4b5a697887766554433d0234151a2f87eed0179fb6dcfaa190268c679b20d7e3eb6c9ed61c6f3ad1c6c64839dfc57a7038ecc7b494a4a2d1c788babec3b031d8768a0ef8923e8df9a98e6d05c264d5af250625e9d0929ce0b40f742340325ae279746cc04937e9785bdc6095caf10b844cb0b68b4439aa9b8c7d6e5",
+  "test_ranges": [
+    {
+      "start": 0,
+      "end": 108
+    },
+    {
+      "start": 3,
+      "end": 18
+    },
+    {
+      "start": 15,
+      "end": 17
+    },
+    {
+      "start": 16,
+      "end": 48
+    },
+    {
+      "start": 29,
+      "end": 77
+    },
+    {
+      "start": 91,
+      "end": 108
+    },
+    {
+      "start": 7,
+      "end": 42
+    }
+  ]
+}

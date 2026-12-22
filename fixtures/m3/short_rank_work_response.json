@@ -1,0 +1,53 @@
+{
+  "code": 0,
+  "data": {
+    "next_offset": 10,
+    "has_more": true,
+    "session_id": "synthetic-rank-session-a",
+    "rank_version": "synthetic-rank-v1",
+    "cell_view": {
+      "cell_selector": {
+        "outer_row": {
+          "items": [
+            {
+              "show_name": "全部",
+              "selector_item_id": "all",
+              "is_selected": false,
+              "sub_cell_selector": {"outer_row": {"items": [
+                {"show_name": "推荐榜", "selector_item_id": "all_hot"}
+              ]}}
+            },
+            {
+              "show_name": "真人剧",
+              "selector_item_id": "human",
+              "is_selected": true,
+              "sub_cell_selector": {"outer_row": {"items": [
+                {"show_name": "热播榜", "selector_item_id": "human_hot_play", "is_selected": true}
+              ]}}
+            }
+          ]
+        }
+      },
+      "cell_data": [{
+        "video_data": [
+          {
+            "series_id": 7100000000000101,
+            "title": "Synthetic Work One",
+            "cover": "https://media.example.invalid/work-101.jpg",
+            "episode_cnt": 60,
+            "recommend_info": "{\"rank\":\"1\"}",
+            "rec_text_item": {"RecommendText": "7921万热度"}
+          },
+          {
+            "series_id": "7100000000000102",
+            "title": "Synthetic Work Two",
+            "cover": "https://media.example.invalid/work-102.jpg",
+            "episode_cnt": "45",
+            "recommend_info": {"rank": 2},
+            "rec_text_item": {"RecommendText": "平台推荐"}
+          }
+        ]
+      }]
+    }
+  }
+}

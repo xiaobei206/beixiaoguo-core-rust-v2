@@ -1,0 +1,32 @@
+{
+  "code": "0",
+  "data": [
+    {
+      "show_type": 401,
+      "video_data": [
+        {"series_id": "7100000000000709", "title": "synthetic unrelated card"}
+      ]
+    },
+    {
+      "show_type": "547",
+      "video_data": [
+        {
+          "series_id_str": "7100000000000703",
+          "title": " Season Two ",
+          "cover": "https://media.invalid/season-two.jpg?x-expires=1796420000",
+          "episode_cnt": "12",
+          "season_index": "2",
+          "series_status": "3"
+        },
+        {
+          "series_id": 7100000000000702,
+          "series_title": "Season One",
+          "series_cover": "https://media.invalid/season-one.jpg",
+          "episode_cnt": 10,
+          "season_index": 1,
+          "series_status": 0
+        }
+      ]
+    }
+  ]
+}

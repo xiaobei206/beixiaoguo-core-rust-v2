@@ -1,0 +1,27 @@
+{
+  "code": "0",
+  "data": {
+    "next_offset": 3,
+    "has_more": false,
+    "session_id": "synthetic-actor-session",
+    "cell_view": {
+      "cell_selector": {"outer_row": {"items": [
+        {"show_name": "演员", "selector_item_id": "ranklist_celebrity", "is_selected": true}
+      ]}},
+      "cell_data": [{
+        "ugc_user_data": [{
+          "user_info": {"base_info": {
+            "actor_id_str": "7100000000001401",
+            "user_id": "7100000000001301",
+            "user_name": "Synthetic Actor",
+            "user_avatar": "https://media.example.invalid/actor-1.jpg"
+          }},
+          "rec_text_item": {"RecommendText": "700万人气"},
+          "intro": "Synthetic intro",
+          "sub_title_list": [{"content": "12部作品"}, {"content": "代表作：Synthetic Work"}],
+          "rank_change_data": {"rank_change_type": 1, "ChangeNum": 2}
+        }]
+      }]
+    }
+  }
+}

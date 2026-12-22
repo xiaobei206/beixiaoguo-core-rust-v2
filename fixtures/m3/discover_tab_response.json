@@ -1,0 +1,30 @@
+{
+  "code": 0,
+  "data": {
+    "tab_item": [
+      {"tab_type": 11, "has_more": false, "cell_data": []},
+      {
+        "tab_type": 16,
+        "title": "Recommended",
+        "has_more": true,
+        "session_id": "discovery-session-a",
+        "client_template": 2,
+        "cell_data": [{
+          "cell_id_str": "7100000000000811",
+          "show_type": 169,
+          "cell_data": [{
+            "video_data": [{
+              "series_id_str": "7100000000000812",
+              "video_detail": {
+                "series_title": "Amber Harbor",
+                "series_intro": "Synthetic preloaded synopsis",
+                "series_cover": "https://media.example/amber.jpg",
+                "episode_cnt": 12
+              }
+            }]
+          }]
+        }]
+      }
+    ]
+  }
+}

@@ -1,0 +1,4 @@
+module BeixiaoguoCoreC {
+  header "beixiaoguo_core.h"
+  export *
+}

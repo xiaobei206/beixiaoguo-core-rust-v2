@@ -1,0 +1,38 @@
+{
+  "guesses": [
+    {
+      "position": 1,
+      "series_id": "7100000000000801",
+      "title": "Synthetic Guess",
+      "cover_url": "https://media.invalid/guess.jpg",
+      "episode_count": 8,
+      "content_type": 1
+    }
+  ],
+  "boards": [
+    {
+      "name": "Synthetic Hot Board",
+      "items": [
+        {
+          "position": 1,
+          "series_id": "7100000000000811",
+          "title": "Synthetic Hot Work",
+          "cover_url": "https://media.invalid/hot.jpg",
+          "episode_count": 12,
+          "content_type": 1,
+          "search_score": "synthetic score",
+          "heat": "synthetic heat",
+          "tag": "synthetic tag"
+        }
+      ],
+      "topics": [
+        {
+          "id": "7100000000001015",
+          "title": "Synthetic Topic",
+          "query": "synthetic topic",
+          "heat": "synthetic topic heat"
+        }
+      ]
+    }
+  ]
+}

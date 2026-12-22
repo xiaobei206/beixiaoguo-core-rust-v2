@@ -1,0 +1,19 @@
+{
+  "code": 0,
+  "data": {
+    "selector_rows": [
+      {
+        "type": "genre",
+        "row_name": "题材",
+        "items": [
+          {"show_name": "漫剧", "selector_item_id": "comic_series"},
+          {"show_name": "短剧", "selector_item_id": 12}
+        ]
+      }
+    ],
+    "video_data": null,
+    "next_offset": 0,
+    "has_more": false,
+    "session_id": ""
+  }
+}

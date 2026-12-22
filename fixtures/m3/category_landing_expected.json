@@ -1,0 +1,24 @@
+{
+  "category_id": "68",
+  "category_name": "Fantasy",
+  "description": "Category description",
+  "filters": [
+    {"key":"book_status","options":[{"name":"Ongoing","value":"0"}]},
+    {"key":"sort_by","options":[{"name":"Latest","value":"76"}]},
+    {"key":"sub_category","options":[{"name":"Fantasy","value":"515"}]},
+    {"key":"word_type","options":[{"name":"Any","value":"1"}]}
+  ],
+  "items": [
+    {
+      "id": "7100000000000101",
+      "title": "Lantern Court",
+      "description": "first line second line",
+      "author": "A. Writer",
+      "cover_url": "https://media.example/book.jpg",
+      "category": "Fantasy",
+      "words": 120000,
+      "score": "9.8"
+    }
+  ],
+  "has_more": true
+}

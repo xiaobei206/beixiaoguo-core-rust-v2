@@ -1,0 +1,291 @@
+name: Mobile Bindings CI
+# V2 migration rerun: verify ABI v2 bindings after format and lock updates.
+
+on:
+  push:
+    branches: [main, v2-native-streaming]
+    paths:
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - 'crates/core-ffi/**'
+      - 'crates/core-media/**'
+      - 'crates/core-playback/**'
+      - 'crates/core-runtime/**'
+      - 'crates/rpc-http/**'
+      - 'crates/parity-cli/**'
+      - 'bindings/**'
+      - 'fixtures/**'
+      - 'docs/PARITY_ACCEPTANCE.md'
+      - 'docs/GO_API_INVENTORY.md'
+      - '.github/workflows/mobile-bindings-ci.yml'
+      - '.github/workflows/release.yml'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - 'crates/core-ffi/**'
+      - 'crates/core-media/**'
+      - 'crates/core-playback/**'
+      - 'crates/core-runtime/**'
+      - 'crates/rpc-http/**'
+      - 'crates/parity-cli/**'
+      - 'bindings/**'
+      - 'fixtures/**'
+      - 'docs/PARITY_ACCEPTANCE.md'
+      - 'docs/GO_API_INVENTORY.md'
+      - '.github/workflows/mobile-bindings-ci.yml'
+      - '.github/workflows/release.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mobile-bindings-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  android-aar:
+    name: Android AAR (arm64-v8a + x86_64)
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.88.0
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Configure Android SDK/NDK/CMake
+        shell: bash
+        run: |
+          SDK_ROOT="/usr/local/lib/android/sdk"
+          SDKMANAGER="$(find "$SDK_ROOT/cmdline-tools" -type f -path '*/bin/sdkmanager' | sort -V | tail -n 1)"
+          test -x "$SDKMANAGER"
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "$SDK_ROOT/platform-tools" >> "$GITHUB_PATH"
+          echo "$SDK_ROOT/emulator" >> "$GITHUB_PATH"
+          set +o pipefail
+          yes | "$SDKMANAGER" --licenses >/dev/null
+          set -o pipefail
+          "$SDKMANAGER" --install "platform-tools" "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018" "cmake;3.22.1" "emulator" "system-images;android-35;google_apis;x86_64"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Install pinned header generator
+        run: cargo install cbindgen --version 0.28.0 --locked
+      - name: Verify generated C header symbols
+        run: bash bindings/scripts/verify-headers.sh
+      - name: Run native and M8 fixture contract tests
+        run: |
+          cargo test --locked -p core-ffi
+          cargo test --locked -p core-runtime
+          cargo run --locked -p parity-cli -- verify-m7
+          cargo run --locked -p parity-cli -- verify-m8
+      - name: Build and inspect Android AAR
+        run: bash bindings/android/build-aar.sh --ci
+      - name: Enable KVM access for Android emulator
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ ! -c /dev/kvm ]]; then
+            echo "GitHub-hosted Linux runner has no /dev/kvm device; x86_64 Android emulator smoke cannot run." >&2
+            exit 1
+          fi
+          # GitHub documents granting the runner access to the KVM group for Linux emulators.
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          # Apply to the already-created device node in this ephemeral VM as well.
+          sudo chmod 0666 /dev/kvm
+          stat -c 'KVM device mode: %A (%a), owner: %U:%G' /dev/kvm
+          test -r /dev/kvm && test -w /dev/kvm
+          "$ANDROID_SDK_ROOT/emulator/emulator" -accel-check
+
+      - name: Boot Android emulator and execute library + minified Release AAR smoke tests
+        working-directory: bindings/android
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDK_ROOT="$ANDROID_SDK_ROOT"
+          SDKMANAGER="$(find "$SDK_ROOT/cmdline-tools" -type f -path '*/bin/sdkmanager' | sort -V | tail -n 1)"
+          AVDMANAGER="$(dirname "$SDKMANAGER")/avdmanager"
+
+          # Pin creation and emulator discovery to one explicit AVD directory.
+          # avdmanager may otherwise succeed while the emulator searches a different HOME.
+          AVD_NAME="bxg-m7-smoke"
+          ANDROID_AVD_HOME="$RUNNER_TEMP/bxg-android-avd"
+          export ANDROID_AVD_HOME
+          AVD_DIR="$ANDROID_AVD_HOME/$AVD_NAME.avd"
+          AVD_INI="$ANDROID_AVD_HOME/$AVD_NAME.ini"
+          mkdir -p "$ANDROID_AVD_HOME"
+          echo "Creating Android AVD '$AVD_NAME' in '$ANDROID_AVD_HOME'."
+          if ! printf 'no\n' | "$AVDMANAGER" create avd --force --name "$AVD_NAME" --device pixel_2 \
+            -k "system-images;android-35;google_apis;x86_64" -p "$AVD_DIR"; then
+            echo "avdmanager failed to create the Android smoke AVD." >&2
+            "$AVDMANAGER" list avd || true
+            find "$ANDROID_AVD_HOME" -maxdepth 3 -type f -print || true
+            exit 1
+          fi
+          if [[ ! -s "$AVD_INI" || ! -s "$AVD_DIR/config.ini" ]]; then
+            echo "Android AVD creation returned without the expected .ini/config.ini files." >&2
+            "$AVDMANAGER" list avd || true
+            find "$ANDROID_AVD_HOME" -maxdepth 3 -type f -print || true
+            exit 1
+          fi
+          "$AVDMANAGER" list avd
+
+          # Start ADB before the emulator and pin its console/ADB serial.
+          # Never leave CI blocked in adb wait-for-device: every readiness probe is bounded.
+          if ! timeout 15s adb start-server; then
+            echo "ADB server did not start within 15 seconds." >&2
+            exit 1
+          fi
+          ADB_SERIAL="emulator-5554"
+          EMULATOR_LOG="/tmp/bxg-m7-emulator.log"
+          emulator -avd bxg-m7-smoke -port 5554 -no-window -no-audio -no-boot-anim \
+            -gpu swiftshader_indirect -no-snapshot -no-metrics > "$EMULATOR_LOG" 2>&1 &
+          EMULATOR_PID=$!
+
+          DEVICE_READY=""
+          for attempt in $(seq 1 60); do
+            if ! kill -0 "$EMULATOR_PID" 2>/dev/null; then
+              echo "Android emulator process exited before ADB registration." >&2
+              tail -n 250 "$EMULATOR_LOG" || true
+              exit 1
+            fi
+            DEVICES="$(timeout 3s adb devices 2>/dev/null || true)"
+            if grep -Eq "^$ADB_SERIAL[[:space:]]+device([[:space:]]|$)" <<< "$DEVICES"; then
+              DEVICE_READY="1"
+              break
+            fi
+            sleep 2
+          done
+          if [[ "$DEVICE_READY" != "1" ]]; then
+            echo "Android emulator did not register with ADB within the bounded 5-minute window." >&2
+            timeout 10s adb devices -l || true
+            tail -n 250 "$EMULATOR_LOG" || true
+            exit 1
+          fi
+
+          BOOTED=""
+          for attempt in $(seq 1 90); do
+            if ! kill -0 "$EMULATOR_PID" 2>/dev/null; then
+              echo "Android emulator process exited before boot completed." >&2
+              tail -n 250 "$EMULATOR_LOG" || true
+              exit 1
+            fi
+            BOOTED="$(timeout 5s adb -s "$ADB_SERIAL" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true)"
+            if [[ "$BOOTED" == "1" ]]; then break; fi
+            sleep 4
+          done
+          if [[ "$BOOTED" != "1" ]]; then
+            echo "Android emulator did not finish booting within the bounded 13.5-minute window." >&2
+            timeout 10s adb devices -l || true
+            timeout 15s adb -s "$ADB_SERIAL" logcat -d -t 2000 || true
+            tail -n 250 "$EMULATOR_LOG" || true
+            exit 1
+          fi
+
+          # Verify the shell channel is still responsive after boot. These settings only
+          # reduce animation during instrumentation; they are not part of the test contract.
+          timeout 10s adb -s "$ADB_SERIAL" get-state >/dev/null
+          for setting in window_animation_scale transition_animation_scale animator_duration_scale; do
+            if ! timeout 10s adb -s "$ADB_SERIAL" shell settings put global "$setting" 0; then
+              echo "::warning::Could not set optional emulator animation preference '$setting'; continuing with the system default."
+            fi
+          done
+
+          set +e
+          timeout --signal=TERM --kill-after=30s 25m gradle --no-daemon --stacktrace :beixiaoguo-core:connectedDebugAndroidTest :release-aar-smoke:assembleRelease :release-aar-smoke:assembleDebugAndroidTest
+          TEST_STATUS=$?
+          set -e
+          if [[ "$TEST_STATUS" -ne 0 ]]; then
+            echo "Android library tests or Release consumer APK assembly failed or exceeded its 25-minute bound (exit=$TEST_STATUS)." >&2
+            timeout 20s adb -s "$ADB_SERIAL" logcat -d -t 3000 || true
+            tail -n 300 "$EMULATOR_LOG" || true
+            exit "$TEST_STATUS"
+          fi
+
+          # Keep the instrumentation APK unminified, but install it against the separately
+          # built, R8-minified Release consumer target. This isolates target-app R8 behavior
+          # from AndroidX Test's own Kotlin runtime, which otherwise gets stripped from a
+          # separately minified test APK before AndroidJUnitRunner can start.
+          RELEASE_APK="release-aar-smoke/build/outputs/apk/release/release-aar-smoke-release.apk"
+          DEBUG_TEST_APK="release-aar-smoke/build/outputs/apk/androidTest/debug/release-aar-smoke-debug-androidTest.apk"
+          test -s "$RELEASE_APK"
+          test -s "$DEBUG_TEST_APK"
+          timeout 90s adb -s "$ADB_SERIAL" install -r "$RELEASE_APK"
+          timeout 90s adb -s "$ADB_SERIAL" install -r "$DEBUG_TEST_APK"
+          # Inspect the final R8 inputs and output before the runtime test. The merged
+          # configuration must contain the AAR consumer rules for the hard-coded JNI names.
+          MAPPING_DIR="release-aar-smoke/build/outputs/mapping/release"
+          MAPPING_FILE="$MAPPING_DIR/mapping.txt"
+          MERGED_RULES="$MAPPING_DIR/configuration.txt"
+          test -s "$MAPPING_FILE"
+          test -s "$MERGED_RULES"
+          grep -Fq -- 'com.beixiaoguo.core.NativeBridge' "$MERGED_RULES"
+          grep -Fq -- 'com.beixiaoguo.core.BeixiaoguoClient' "$MERGED_RULES"
+          grep -Fq -- 'BeixiaoguoClient$Companion' "$MERGED_RULES"
+          grep -Fq -- 'public static final com.beixiaoguo.core.BeixiaoguoClient$Companion Companion;' "$MERGED_RULES"
+          grep -Fq -- 'BeixiaoguoClient$Companion -> ' "$MAPPING_FILE"
+          grep -n -A3 -B2 'BeixiaoguoClient$Companion' "$MERGED_RULES"
+
+          INSTRUMENTATION_LINE="$(timeout 15s adb -s "$ADB_SERIAL" shell pm list instrumentation | tr -d '\r' | grep 'target=com.beixiaoguo.core.releaseaar.smoke' | head -n 1)"
+          if [[ -z "$INSTRUMENTATION_LINE" ]]; then
+            echo "Release AAR smoke instrumentation package is not registered for the minified target app." >&2
+            timeout 10s adb -s "$ADB_SERIAL" shell pm list instrumentation || true
+            exit 1
+          fi
+          INSTRUMENTATION_COMPONENT="${INSTRUMENTATION_LINE#instrumentation:}"
+          INSTRUMENTATION_COMPONENT="${INSTRUMENTATION_COMPONENT%% *}"
+          TEST_OUTPUT="${RUNNER_TEMP:-/tmp}/bxg-m7-release-aar-instrumentation.log"
+          set +e
+          timeout --signal=TERM --kill-after=30s 10m adb -s "$ADB_SERIAL" shell am instrument -w -r "$INSTRUMENTATION_COMPONENT" 2>&1 | tee "$TEST_OUTPUT"
+          TEST_STATUS=${PIPESTATUS[0]}
+          set -e
+          if [[ "$TEST_STATUS" -ne 0 ]] || ! grep -Fq "OK (2 tests)" "$TEST_OUTPUT" || ! grep -Fq "INSTRUMENTATION_CODE: -1" "$TEST_OUTPUT"; then
+            echo "Minified Release AAR consumer instrumentation failed or did not execute both assertions (exit=$TEST_STATUS)." >&2
+            timeout 20s adb -s "$ADB_SERIAL" logcat -d -t 3000 || true
+            tail -n 300 "$EMULATOR_LOG" || true
+            exit 1
+          fi
+
+          timeout 10s adb -s "$ADB_SERIAL" emu kill || true
+          wait "$EMULATOR_PID" 2>/dev/null || true
+      - uses: actions/upload-artifact@v4
+        with:
+          name: beixiaoguo-core-android-aar
+          path: bindings/android/beixiaoguo-core/build/outputs/aar/beixiaoguo-core-release.aar
+          if-no-files-found: error
+          retention-days: 14
+
+  ios-xcframework:
+    name: iOS 15 XCFramework (device + simulator)
+    runs-on: macos-15 # macos-14 GitHub-hosted runners retired on 2026-11-02
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.88.0
+      - name: Install pinned header generator
+        run: cargo install cbindgen --version 0.28.0 --locked
+      - name: Verify generated C header symbols
+        run: bash bindings/scripts/verify-headers.sh
+      - name: Run native and M8 fixture contract tests
+        run: |
+          cargo test --locked -p core-ffi
+          cargo test --locked -p core-runtime
+          cargo run --locked -p parity-cli -- verify-m7
+          cargo run --locked -p parity-cli -- verify-m8
+      - name: Build and inspect iOS 15 XCFramework
+        run: bash bindings/ios/build-xcframework.sh --ci
+      - name: Run iOS simulator ABI and client lifecycle smoke
+        run: bash bindings/ios/simulator-smoke.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: beixiaoguo-core-ios15-xcframework
+          path: build/native/BeixiaoguoCore.xcframework
+          if-no-files-found: error
+          retention-days: 14

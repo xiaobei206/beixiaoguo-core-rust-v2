@@ -1,0 +1,43 @@
+{
+  "code": 0,
+  "data": {
+    "data_list": [
+      {
+        "comment": {
+          "comment_id": {},
+          "common": {
+            "content": {
+              "text": "malformed id must be skipped"
+            },
+            "create_timestamp": "1787839345"
+          },
+          "expand": {
+            "offset_time": 4500
+          },
+          "stat": {
+            "digg_count": 99,
+            "add_one_count": 99
+          }
+        }
+      },
+      {
+        "comment": {
+          "comment_id": 9100000000000032,
+          "common": {
+            "content": {
+              "text": "valid adjacent row"
+            },
+            "create_timestamp": "1787839345"
+          },
+          "expand": {
+            "offset_time": 9000
+          },
+          "stat": {
+            "digg_count": 2,
+            "add_one_count": 1
+          }
+        }
+      }
+    ]
+  }
+}

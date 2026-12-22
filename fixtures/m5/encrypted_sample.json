@@ -1,0 +1,54 @@
+{
+  "provenance": "Independently generated synthetic bytes. AES-CTR ciphertext generated with an independent Python cryptography implementation; all plaintext is invented test text. No service media, identifiers, credentials, or production key material.",
+  "key_hex": "102132435465768798a9bacbdcedfe0f",
+  "iv_hex": "0f0e0d0c0b0a09080706050403020100",
+  "plaintext_hex": "4258472073796e746865746963204d35206d65646961207061796c6f61643b206e6f207265616c207469746c652c206163636f756e742c206f7220636f6e74656e742e2052616e646f6d207365656b20616e6420427974652052616e6765206d757374207374617920627974652d6578616374206163726f7373204145532d43545220626c6f636b732120456e642e",
+  "ciphertext_hex": "9b2863ac22f5952cc852b8af1b307a1c583af7de70f45658b08a9a2bec655f5321739bfd6999291e4dbea7095ad430350d96f02543ae71154e172e0b830abae121413d295e9a9fc07886a6279d14770e258c950592016f56f0a7f3ec1de651aa5a486f0e19be75c300fcd77554acd24fa8f1ed07efb74a9b6a4d14c41565ea81bde136d727c7396899181ff9ad7757",
+  "source_prefix_hex": "030a11181f262d343b4249",
+  "source_suffix_hex": "deadbeefcafebabe",
+  "source_offset": 11,
+  "source_hex": "030a11181f262d343b42499b2863ac22f5952cc852b8af1b307a1c583af7de70f45658b08a9a2bec655f5321739bfd6999291e4dbea7095ad430350d96f02543ae71154e172e0b830abae121413d295e9a9fc07886a6279d14770e258c950592016f56f0a7f3ec1de651aa5a486f0e19be75c300fcd77554acd24fa8f1ed07efb74a9b6a4d14c41565ea81bde136d727c7396899181ff9ad7757deadbeefcafebabe",
+  "test_ranges": [
+    {
+      "start": 0,
+      "end": 143
+    },
+    {
+      "start": 0,
+      "end": 1
+    },
+    {
+      "start": 1,
+      "end": 15
+    },
+    {
+      "start": 15,
+      "end": 17
+    },
+    {
+      "start": 16,
+      "end": 48
+    },
+    {
+      "start": 31,
+      "end": 143
+    },
+    {
+      "start": 7,
+      "end": 51
+    }
+  ],
+  "boxes_hex": "000000106674797069736f6d00000000000000306d6f6f760000000c6d766864000000000000001c7472616b000000146d6469610000000c68646c7200000000",
+  "expected_top_level": [
+    "ftyp",
+    "moov"
+  ],
+  "expected_nested": [
+    "mvhd",
+    "trak",
+    "mdia",
+    "hdlr"
+  ],
+  "invalid_box_size_hex": "000000046d646961",
+  "truncated_extended_size_hex": "000000016d6469610000000000000007"
+}

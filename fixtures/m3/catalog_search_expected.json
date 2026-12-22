@@ -1,0 +1,13 @@
+{
+  "items": [
+    {
+      "id": "1234567890123",
+      "title": "合成搜索剧集",
+      "description": "合成简介",
+      "cover_expires_at": "0001-01-01T00:00:00Z",
+      "episode_count": 3
+    }
+  ],
+  "cursor": "20",
+  "has_more": true
+}

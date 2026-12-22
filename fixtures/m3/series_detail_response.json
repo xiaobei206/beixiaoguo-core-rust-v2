@@ -1,0 +1,94 @@
+{
+  "code": 0,
+  "data": {
+    "video_data": {
+      "series_id_str": "7100000000000101",
+      "series_title": "Lantern Court",
+      "series_intro": "A synthetic tale of a lantern maker and a night market.",
+      "series_cover": "https://media.invalid/lantern-cover.jpg?x-expires=1796421050",
+      "episode_cnt": 2,
+      "series_status": 1,
+      "pay_info": {
+        "pay_type": 0
+      },
+      "content_type": 1,
+      "create_time": 1796380000,
+      "is_multi_season": true,
+      "season_index": "2",
+      "related_album_id": "7300000000000101",
+      "related_novel_book_id": "7400000000000101",
+      "series_sub_title_list": [
+        " 全网独播 ",
+        "",
+        "高燃短剧"
+      ],
+      "episode_right_text": "更新至12集",
+      "secondary_infos": [
+        {
+          "content": " 三季全 ",
+          "data_type": 0,
+          "schema": ""
+        },
+        {
+          "content": "",
+          "schema": "ignored-empty-row"
+        },
+        {
+          "content": "未来元数据",
+          "data_type": "9001",
+          "schema": "douyin://unknown/schema"
+        }
+      ],
+      "hot_score": "1234567",
+      "series_play_cnt": 987654321,
+      "followed_cnt": "43210",
+      "digg_cnt": 7654,
+      "video_platform": "2",
+      "age_gate_info": {
+        "age_gate": 12
+      },
+      "video_list": [
+        {
+          "vid": "7200000000000101",
+          "vid_index": 0,
+          "title": " A synthetic tale of a lantern maker and a night market. ",
+          "duration": 640,
+          "series_id": "7100000000000101",
+          "disable_play": false,
+          "vertical": true,
+          "is_newly_update": true,
+          "cover": "https://media.invalid/episode-one-fallback.jpg",
+          "episode_cover": "https://media.invalid/episode-one.jpg?x-expires=1796421000",
+          "content_type": 1,
+          "comment_count": "12",
+          "digged_count": 34
+        },
+        {
+          "vid": 7200000000000102,
+          "vid_index": 1,
+          "title": "Episode Two",
+          "duration": 710,
+          "disable_play": true,
+          "cover": "https://media.invalid/episode-two.jpg",
+          "content_type": 1,
+          "comment_count": 5,
+          "digged_count": "6"
+        }
+      ]
+    },
+    "video_relate_book": {
+      "ShowInEpisodeIndex": [
+        4
+      ],
+      "book_info": {
+        "book_id": "7500000000000101",
+        "book_name": "The Lantern Novel",
+        "book_short_name": "Lantern",
+        "creation_status": 3,
+        "read_count": "123456",
+        "tags": "古风, ,爱情,复仇",
+        "thumb_url": "https://media.invalid/novel-cover.jpg?x-expires=1796420000"
+      }
+    }
+  }
+}

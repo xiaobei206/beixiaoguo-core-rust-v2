@@ -1,0 +1,39 @@
+{
+  "date": "20261204",
+  "dates": [
+    "20261204",
+    "20261205"
+  ],
+  "items": [
+    {
+      "series_id": "7100000000000901",
+      "title": "Released Work",
+      "description": "description",
+      "cover_url": "https://media.example/released.jpg?x-expires=1796420000",
+      "cover_expires_at": "2026-12-04T21:33:20Z",
+      "episode_count": 24,
+      "online": true,
+      "publish_at": "0001-01-01T00:00:00Z",
+      "categories": [
+        "都市",
+        "短剧"
+      ],
+      "heat": "热度 100"
+    },
+    {
+      "series_id": "7100000000000902",
+      "title": "Upcoming Work",
+      "description": "coming soon",
+      "cover_url": "https://media.example/upcoming.jpg",
+      "cover_expires_at": "0001-01-01T00:00:00Z",
+      "online": false,
+      "publish_at": "2026-12-04T21:33:20Z",
+      "categories": [
+        "悬疑"
+      ],
+      "heat": "预计上线",
+      "note": "预计12月5日上线"
+    }
+  ],
+  "has_more": true
+}

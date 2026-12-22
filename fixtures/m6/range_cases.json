@@ -1,0 +1,47 @@
+[
+  {
+    "header": "bytes=0-0",
+    "size": 10,
+    "start": 0,
+    "end_inclusive": 0
+  },
+  {
+    "header": "bytes=2-5",
+    "size": 10,
+    "start": 2,
+    "end_inclusive": 5
+  },
+  {
+    "header": "bytes=7-",
+    "size": 10,
+    "start": 7,
+    "end_inclusive": 9
+  },
+  {
+    "header": "bytes=-4",
+    "size": 10,
+    "start": 6,
+    "end_inclusive": 9
+  },
+  {
+    "header": "bytes=2-99",
+    "size": 10,
+    "start": 2,
+    "end_inclusive": 9
+  },
+  {
+    "header": "bytes=20-30",
+    "size": 10,
+    "error": "unsatisfiable"
+  },
+  {
+    "header": "bytes=-0",
+    "size": 10,
+    "error": "unsatisfiable"
+  },
+  {
+    "header": "bytes=0-1,4-5",
+    "size": 10,
+    "error": "malformed"
+  }
+]

@@ -1,0 +1,84 @@
+{
+  "id": "7100000000000101",
+  "title": "Lantern Court",
+  "description": "A synthetic tale of a lantern maker and a night market.",
+  "cover_url": "https://media.invalid/lantern-cover.jpg?x-expires=1796421050",
+  "cover_expires_at": "2026-12-04T21:50:50Z",
+  "episode_count": 2,
+  "status": 1,
+  "content_type": 1,
+  "created_at_unix": 1796380000,
+  "is_multi_season": true,
+  "season_index": 2,
+  "related_album_id": "7300000000000101",
+  "related_novel_book_id": "7400000000000101",
+  "novel": {
+    "book_id": "7500000000000101",
+    "title": "The Lantern Novel",
+    "short_title": "Lantern",
+    "status": 3,
+    "tags": [
+      "古风",
+      "爱情",
+      "复仇"
+    ],
+    "reads": 123456,
+    "cover_url": "https://media.invalid/novel-cover.jpg?x-expires=1796420000",
+    "cover_expires_at": "2026-12-04T21:33:20Z",
+    "show_at_episode": 4
+  },
+  "right_text": "更新至12集",
+  "subtitles": [
+    "全网独播",
+    "高燃短剧"
+  ],
+  "secondary_infos": [
+    {
+      "kind": 0,
+      "text": "三季全"
+    },
+    {
+      "kind": 9001,
+      "text": "未来元数据",
+      "schema": "douyin://unknown/schema"
+    }
+  ],
+  "platform": 2,
+  "age_gate": 12,
+  "heat": 1234567,
+  "play_count": 987654321,
+  "follow_count": 43210,
+  "digg_count": 7654,
+  "episodes": [
+    {
+      "id": "7200000000000101",
+      "series_id": "7100000000000101",
+      "number": 1,
+      "title": "第1集",
+      "duration_seconds": 640,
+      "playable": true,
+      "playability_known": true,
+      "vertical": true,
+      "is_new": true,
+      "cover_url": "https://media.invalid/episode-one.jpg?x-expires=1796421000",
+      "cover_expires_at": "2026-12-04T21:50:00Z",
+      "content_type": 1,
+      "comment_count": 12,
+      "digg_count": 34
+    },
+    {
+      "id": "7200000000000102",
+      "series_id": "7100000000000101",
+      "number": 2,
+      "title": "Episode Two",
+      "duration_seconds": 710,
+      "playable": false,
+      "playability_known": true,
+      "cover_url": "https://media.invalid/episode-two.jpg",
+      "cover_expires_at": "0001-01-01T00:00:00Z",
+      "content_type": 1,
+      "comment_count": 5,
+      "digg_count": 6
+    }
+  ]
+}

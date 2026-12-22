@@ -1,0 +1,11 @@
+{
+  "brand": "Synthetic",
+  "model": "Model-X",
+  "os_version": "17",
+  "os_api": 35,
+  "build": "BUILD.123",
+  "rom_version": "",
+  "resolution": "2400*1080",
+  "dpi": 420,
+  "channel": "demo"
+}

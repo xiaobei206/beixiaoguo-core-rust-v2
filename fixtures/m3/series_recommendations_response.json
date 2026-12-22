@@ -1,0 +1,36 @@
+{
+  "code": "0",
+  "session_id": "outer-session",
+  "data": [
+    {
+      "show_type": 401,
+      "cell_name": "More good shows",
+      "cell_data": [
+        {
+          "series_id_str": "7100000000000702",
+          "series_title": "Fallback row"
+        }
+      ]
+    },
+    {
+      "show_type": "160",
+      "cell_name": "Related works",
+      "session_id": "related-session",
+      "video_data": [
+        {
+          "series_id_str": "7100000000000703",
+          "series_title": "  River Market ",
+          "series_intro": "line one\nline two",
+          "series_cover": "https://media.invalid/cover.jpg",
+          "episode_cnt": "12"
+        },
+        {
+          "series_id": 7100000000000704,
+          "title": "Second related",
+          "cover": "https://media.invalid/second.jpg",
+          "episode_cnt": 8
+        }
+      ]
+    }
+  ]
+}

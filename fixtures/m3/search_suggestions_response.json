@@ -1,0 +1,10 @@
+{
+  "code": "0",
+  "data": {
+    "query_result": ["纯文本候选"],
+    "query_result_v2": [
+      {"name": "结构化候选", "keyword": "123456", "word_type": 2}
+    ],
+    "suggest_result": []
+  }
+}

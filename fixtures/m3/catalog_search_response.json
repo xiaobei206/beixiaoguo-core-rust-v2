@@ -1,0 +1,25 @@
+{
+  "code": 0,
+  "search_tabs": [
+    {
+      "tab_type": 11,
+      "has_more": true,
+      "next_offset": 20,
+      "data": [
+        {
+          "video_data": [
+            {
+              "series_id_str": "1234567890123",
+              "video_detail": {
+                "series_title": "合成搜索剧集",
+                "series_intro": "合成简介",
+                "series_cover": "",
+                "episode_cnt": 3
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

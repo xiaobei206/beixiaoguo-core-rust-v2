@@ -1,0 +1,19 @@
+{
+  "contents": [
+    {"id":"all","name":"全部","boards":[{"id":"all_hot","name":"推荐榜"}]},
+    {"id":"human","name":"真人剧","selected":true,"boards":[
+      {"id":"human_hot_play","name":"热播榜","selected":true}
+    ]}
+  ],
+  "items": [
+    {
+      "position":1,"rank":1,"series_id":"7100000000000101","title":"Synthetic Work One",
+      "cover_url":"https://media.example.invalid/work-101.jpg","episode_count":60,"score":"7921万热度"
+    },
+    {
+      "position":2,"rank":2,"series_id":"7100000000000102","title":"Synthetic Work Two",
+      "cover_url":"https://media.example.invalid/work-102.jpg","episode_count":45,"score":"平台推荐","promoted":true
+    }
+  ],
+  "has_more":true,"version":"synthetic-rank-v1"
+}

@@ -1,0 +1,10 @@
+{
+  "user_id": "7100000000000401",
+  "name": "Sample Author",
+  "description": "Public profile.",
+  "avatar_url": "https://media.example.invalid/avatar.png",
+  "tags": ["演员", "制片人"],
+  "labels": ["已认证"],
+  "followers": 128,
+  "likes": 34
+}

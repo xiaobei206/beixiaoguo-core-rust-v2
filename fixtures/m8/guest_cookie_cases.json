@@ -1,0 +1,88 @@
+{
+  "fixture_kind": "synthetic-guest-cookie-contract",
+  "schema_version": 1,
+  "allowlist": [
+    "ttreq",
+    "store-region",
+    "store-region-src"
+  ],
+  "max_value_bytes": 4096,
+  "parser_contract": "Match the pinned Go net/http Response.Cookies() Cookie.Value parsing before applying the guest allowlist and validation rules.",
+  "cases": [
+    {
+      "id": "mixed_case_allowlisted_names",
+      "description": "ASCII case-insensitive names update only the three allowlisted profile fields."
+    },
+    {
+      "id": "empty_values_preserve_existing",
+      "description": "An empty allowlisted value is ignored and does not erase prior state."
+    },
+    {
+      "id": "oversized_values_preserve_existing",
+      "value_bytes": 4097,
+      "description": "A value above the 4096-byte cap is ignored without failing the response."
+    },
+    {
+      "id": "control_characters_preserve_existing",
+      "value_sentinel": "bad\u0001value",
+      "description": "A value containing a control character is ignored without failing the response."
+    },
+    {
+      "id": "semicolon_parsed_value_rejected_by_validator",
+      "value_sentinel": "bad;value",
+      "description": "Validator-level case: an already-parsed cookie value containing a semicolon is rejected; this does not model raw Set-Cookie header parsing."
+    },
+    {
+      "id": "non_allowlisted_cookie_ignored",
+      "cookie_name": "session",
+      "description": "Cookies outside the exact guest allowlist are never committed."
+    },
+    {
+      "id": "quoted_set_cookie_value_is_unquoted",
+      "field": "ttreq",
+      "input_header": "ttreq=\"quoted-value\"; Path=/; Secure",
+      "expected_value": "quoted-value",
+      "description": "Go Response.Cookies() removes matching quote delimiters before exposing Cookie.Value."
+    },
+    {
+      "id": "quoted_inner_whitespace_is_preserved",
+      "field": "ttreq",
+      "input_header": "ttreq=\" value with spaces \"; Path=/",
+      "expected_value": " value with spaces ",
+      "description": "Whitespace inside a valid quoted value is preserved after the quotes are removed."
+    },
+    {
+      "id": "unquoted_leading_value_whitespace_is_preserved",
+      "field": "store-region",
+      "input_header": "store-region= leading-region ; Path=/",
+      "expected_value": " leading-region",
+      "description": "Leading whitespace after '=' is part of the parsed Go Cookie.Value; trailing pair whitespace is trimmed."
+    },
+    {
+      "id": "unquoted_trailing_pair_whitespace_is_trimmed",
+      "field": "store-region-src",
+      "input_header": "store-region-src=trailing-region   ; Path=/",
+      "expected_value": "trailing-region",
+      "description": "Trailing whitespace around the Set-Cookie name/value pair is removed before parsing."
+    },
+    {
+      "id": "set_cookie_attributes_are_not_part_of_value",
+      "field": "ttreq",
+      "input_header": "ttreq=attribute-value; Path=/; HttpOnly",
+      "expected_value": "attribute-value",
+      "description": "Path and HttpOnly attributes are not copied into Cookie.Value."
+    },
+    {
+      "id": "invalid_cookie_octets_preserve_existing",
+      "field": "ttreq",
+      "input_header": "ttreq=bad\\value; Path=/",
+      "expected_value": null,
+      "description": "A backslash is rejected by Go net/http Set-Cookie value parsing; the prior profile value remains unchanged."
+    }
+  ],
+  "non_claims": [
+    "No live cookies, accounts, or service responses are used.",
+    "These cases test only the guest-cookie compatibility contract.",
+    "They do not establish production source rights or authorize release."
+  ]
+}

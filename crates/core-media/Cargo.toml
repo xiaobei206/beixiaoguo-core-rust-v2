@@ -1,0 +1,15 @@
+[package]
+name = "core-media"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Bounded MP4 metadata parsing and streaming CENC byte-range decryption."
+
+[dependencies]
+aes.workspace = true
+zeroize = "=1.9.2"
+
+[lints]
+workspace = true

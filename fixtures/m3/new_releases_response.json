@@ -1,0 +1,54 @@
+{
+  "code": 0,
+  "data": {
+    "subscribe_items": [
+      {
+        "is_online": true,
+        "item_id": "7100000000000901",
+        "name": "outer title",
+        "subscribe_data": {
+          "series_id": 7100000000000901,
+          "title": "Released Work",
+          "video_desc": "description",
+          "cover": "https://media.example/released.jpg?x-expires=1796420000",
+          "episode_cnt": "24"
+        },
+        "rec_tags": [
+          {
+            "content": "热度 100"
+          },
+          {
+            "content": "附加标签"
+          }
+        ],
+        "categories": [
+          "都市",
+          "短剧"
+        ]
+      },
+      {
+        "is_online": false,
+        "item_id": 7100000000000902,
+        "name": "Upcoming Work",
+        "item_desc": "coming soon",
+        "cover": "https://media.example/upcoming.jpg",
+        "expected_rec_text": "预计上线",
+        "sub_info": "预计12月5日上线",
+        "expected_publish_time": "1796420000",
+        "categories": [
+          "悬疑"
+        ]
+      }
+    ],
+    "next_offset": "10",
+    "has_more": true,
+    "session_id": "release-session",
+    "calendar_schema": {
+      "date_list": [
+        "20261204",
+        "20261205"
+      ],
+      "default_date": "20261204"
+    }
+  }
+}

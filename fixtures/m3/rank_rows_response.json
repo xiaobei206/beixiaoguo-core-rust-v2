@@ -1,0 +1,27 @@
+{
+  "code": "0",
+  "data": {
+    "has_more": true,
+    "next_offset": "20",
+    "cell_view": {
+      "book_data": [
+        {
+          "book_id": 7100000000000901,
+          "book_name": "  Brass Compass  ",
+          "author": "  Synthetic Author  ",
+          "thumb_url": "https://media.example/rank-brass.jpg",
+          "rank_score": "2550万热度",
+          "recommend_info": "{\"rank\":1}"
+        },
+        {
+          "book_id": "7100000000000902",
+          "book_name": "Silver Orchard",
+          "author": "Second Author",
+          "thumb_url": "https://media.example/rank-silver.jpg",
+          "rank_score": 782,
+          "recommend_info": {"rank": "2"}
+        }
+      ]
+    }
+  }
+}

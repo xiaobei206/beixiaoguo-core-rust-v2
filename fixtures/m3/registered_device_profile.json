@@ -1,0 +1,21 @@
+{
+  "schema_version": 1,
+  "device": {
+    "brand": "Synthetic",
+    "model": "Model-X",
+    "os_version": "17",
+    "os_api": 35,
+    "build": "BUILD.123",
+    "resolution": "2400*1080",
+    "dpi": 420,
+    "channel": "demo"
+  },
+  "cdid": "synthetic-cdid-m3",
+  "openudid": "synthetic-openudid-m3",
+  "clientudid": "synthetic-clientudid-m3",
+  "oaid": "synthetic-oaid-m3",
+  "req_id": "synthetic-request-id-m3",
+  "device_id_str": "7100000000000011",
+  "install_id_str": "7200000000000022",
+  "created_at": "2026-12-06T06:00:00Z"
+}

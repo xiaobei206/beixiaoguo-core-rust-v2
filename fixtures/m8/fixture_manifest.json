@@ -1,0 +1,642 @@
+{
+  "schema_version": 2,
+  "manifest_kind": "synthetic-fixture-corpus",
+  "base_commit_sha": "5bf7a6325001b95307760f2cfc32022947fa1570",
+  "file_count": 120,
+  "scope": "All 116 regular files inherited from fixtures/m1 through fixtures/m7 at base_commit_sha, plus four M8-authored provenance supplements absent at that base and first added by the M8 bootstrap commit.",
+  "source_policy": "Offline synthetic fixtures only. Go Core is a behaviour reference; this manifest does not authorize source reuse or distribution.",
+  "digest_semantics": "Fixture content is validated by semantic contracts and safety checks; exact Git blob SHA-1 values are not pinned.",
+  "entries": [
+    {
+      "path": "m1/catalog_item_empty_optionals_expected.json",
+      "kind": "synthetic_fixture",
+      "provenance_document": "m1/PROVENANCE.md"
+    },
+    {
+      "path": "m1/catalog_item_empty_optionals.json",
+      "kind": "synthetic_fixture",
+      "provenance_document": "m1/PROVENANCE.md"
+    },
+    {
+      "path": "m1/catalog_page_empty_expected.json",
+      "kind": "synthetic_fixture",
+      "provenance_document": "m1/PROVENANCE.md"
+    },
+    {
+      "path": "m1/catalog_page_empty.json",
+      "kind": "synthetic_fixture",
+      "provenance_document": "m1/PROVENANCE.md"
+    },
+    {
+      "path": "m1/catalog_page_missing_items_expected.json",
+      "kind": "synthetic_fixture",
+      "provenance_document": "m1/PROVENANCE.md"
+    },
+    {
+      "path": "m1/catalog_page_missing_items.json",
+      "kind": "synthetic_fixture",
+      "provenance_document": "m1/PROVENANCE.md"
+    },
+    {
+      "path": "m1/catalog_page_null_expected.json",
+      "kind": "synthetic_fixture",
+      "provenance_document": "m1/PROVENANCE.md"
+    },
+    {
+      "path": "m1/catalog_page_null.json",
+      "kind": "synthetic_fixture",
+      "provenance_document": "m1/PROVENANCE.md"
+    },
+    {
+      "path": "m1/catalog_page_time_fractions_expected.json",
+      "kind": "synthetic_fixture",
+      "provenance_document": "m1/PROVENANCE.md"
+    },
+    {
+      "path": "m1/catalog_page_time_fractions.json",
+      "kind": "synthetic_fixture",
+      "provenance_document": "m1/PROVENANCE.md"
+    },
+    {
+      "path": "m1/catalog_search_options_expected.json",
+      "kind": "synthetic_fixture",
+      "provenance_document": "m1/PROVENANCE.md"
+    },
+    {
+      "path": "m1/catalog_search_options.json",
+      "kind": "synthetic_fixture",
+      "provenance_document": "m1/PROVENANCE.md"
+    },
+    {
+      "path": "m1/default_config_expected.json",
+      "kind": "synthetic_fixture",
+      "provenance_document": "m1/PROVENANCE.md"
+    },
+    {
+      "path": "m1/device_descriptor_expected.json",
+      "kind": "synthetic_fixture",
+      "provenance_document": "m1/PROVENANCE.md"
+    },
+    {
+      "path": "m1/device_descriptor.json",
+      "kind": "synthetic_fixture",
+      "provenance_document": "m1/PROVENANCE.md"
+    },
+    {
+      "path": "m1/device_profile_expected.json",
+      "kind": "synthetic_fixture",
+      "provenance_document": "m1/PROVENANCE.md"
+    },
+    {
+      "path": "m1/device_profile_nulls_expected.json",
+      "kind": "synthetic_fixture",
+      "provenance_document": "m1/PROVENANCE.md"
+    },
+    {
+      "path": "m1/device_profile_nulls.json",
+      "kind": "synthetic_fixture",
+      "provenance_document": "m1/PROVENANCE.md"
+    },
+    {
+      "path": "m1/device_profile.json",
+      "kind": "synthetic_fixture",
+      "provenance_document": "m1/PROVENANCE.md"
+    },
+    {
+      "path": "m1/error_codes.json",
+      "kind": "synthetic_fixture",
+      "provenance_document": "m1/PROVENANCE.md"
+    },
+    {
+      "path": "m1/PROVENANCE.md",
+      "kind": "provenance_document",
+      "provenance_document": "m1/PROVENANCE.md"
+    },
+    {
+      "path": "m1/registration_result_expected.json",
+      "kind": "synthetic_fixture",
+      "provenance_document": "m1/PROVENANCE.md"
+    },
+    {
+      "path": "m1/registration_result.json",
+      "kind": "synthetic_fixture",
+      "provenance_document": "m1/PROVENANCE.md"
+    },
+    {
+      "path": "m2/device_rejections.json",
+      "kind": "synthetic_fixture",
+      "provenance_document": "m2/PROVENANCE.md"
+    },
+    {
+      "path": "m2/PROVENANCE.md",
+      "kind": "provenance_document",
+      "provenance_document": "m2/PROVENANCE.md"
+    },
+    {
+      "path": "m2/registration_responses.json",
+      "kind": "synthetic_fixture",
+      "provenance_document": "m2/PROVENANCE.md"
+    },
+    {
+      "path": "m2/signing_vectors.json",
+      "kind": "synthetic_fixture",
+      "provenance_document": "m2/PROVENANCE.md"
+    },
+    {
+      "path": "m2/transport_defaults.json",
+      "kind": "synthetic_fixture",
+      "provenance_document": "m2/PROVENANCE.md"
+    },
+    {
+      "path": "m3/catalog_album_expected.json",
+      "kind": "synthetic_fixture",
+      "provenance_document": "m3/PROVENANCE.md"
+    },
+    {
+      "path": "m3/catalog_album_fallback_response.json",
+      "kind": "synthetic_fixture",
+      "provenance_document": "m3/PROVENANCE.md"
+    },
+    {
+      "path": "m3/catalog_album_response.json",
+      "kind": "synthetic_fixture",
+      "provenance_document": "m3/PROVENANCE.md"
+    },
+    {
+      "path": "m3/catalog_search_expected.json",
+      "kind": "synthetic_fixture",
+      "provenance_document": "m3/PROVENANCE.md"
+    },
+    {
+      "path": "m3/catalog_search_numeric_id_expected.json",
+      "kind": "synthetic_fixture",
+      "provenance_document": "m3/PROVENANCE.md"
+    },
+    {
+      "path": "m3/catalog_search_numeric_id_response.json",
+      "kind": "synthetic_fixture",
+      "provenance_document": "m3/PROVENANCE.md"
+    },
+    {
+      "path": "m3/catalog_search_response.json",
+      "kind": "synthetic_fixture",
+      "provenance_document": "m3/PROVENANCE.md"
+    },
+    {
+      "path": "m3/category_front_expected.json",
+      "kind": "synthetic_fixture",
+      "provenance_document": "m3/PROVENANCE.md"
+    },
+    {
+      "path": "m3/category_front_response.json",
+      "kind": "synthetic_fixture",
+      "provenance_document": "m3/PROVENANCE.md"
+    },
+    {
+      "path": "m3/category_landing_expected.json",
+      "kind": "synthetic_fixture",
+      "provenance_document": "m3/PROVENANCE.md"
+    },
+    {
+      "path": "m3/category_landing_response.json",
+      "kind": "synthetic_fixture",
+      "provenance_document": "m3/PROVENANCE.md"
+    },
+    {
+      "path": "m3/danmaku_empty_expected.json",
+      "kind": "synthetic_fixture",
+      "provenance_document": "m3/PROVENANCE.md"
+    },
+    {
+      "path": "m3/danmaku_empty_response.json",
+      "kind": "synthetic_fixture",
+      "provenance_document": "m3/PROVENANCE.md"
+    },
+    {
+      "path": "m3/danmaku_expected.json",
+      "kind": "synthetic_fixture",
+      "provenance_document": "m3/PROVENANCE.md"
+    },
+    {
+      "path": "m3/danmaku_malformed_common_response.json",
+      "kind": "synthetic_fixture",
+      "provenance_document": "m3/PROVENANCE.md"
+    },
+    {
+      "path": "m3/danmaku_malformed_content_response.json",
+      "kind": "synthetic_fixture",
+      "provenance_document": "m3/PROVENANCE.md"
+    },
+    {
+      "path": "m3/danmaku_malformed_expand_response.json",
+      "kind": "synthetic_fixture",
+      "provenance_document": "m3/PROVENANCE.md"
+    },
+    {
+      "path": "m3/danmaku_malformed_id_expected.json",
+      "kind": "synthetic_fixture",
+      "provenance_document": "m3/PROVENANCE.md"
+    },
+    {
+      "path": "m3/danmaku_malformed_id_response.json",
+      "kind": "synthetic_fixture",
+      "provenance_document": "m3/PROVENANCE.md"
+    },
+    {
+      "path": "m3/danmaku_malformed_scalar_row_response.json",
+      "kind": "synthetic_fixture",
+      "provenance_document": "m3/PROVENANCE.md"
+    },
+    {
+      "path": "m3/danmaku_malformed_stat_response.json",
+      "kind": "synthetic_fixture",
+      "provenance_document": "m3/PROVENANCE.md"
+    },
+    {
+      "path": "m3/danmaku_malformed_text_response.json",
+      "kind": "synthetic_fixture",
+      "provenance_document": "m3/PROVENANCE.md"
+    },
+    {
+      "path": "m3/danmaku_response.json",
+      "kind": "synthetic_fixture",
+      "provenance_document": "m3/PROVENANCE.md"
+    },
+    {
+      "path": "m3/danmaku_service_error_response.json",
+      "kind": "synthetic_fixture",
+      "provenance_document": "m3/PROVENANCE.md"
+    },
+    {
+      "path": "m3/discover_change_expected.json",
+      "kind": "synthetic_fixture",
+      "provenance_document": "m3/PROVENANCE.md"
+    },
+    {
+      "path": "m3/discover_change_response.json",
+      "kind": "synthetic_fixture",
+      "provenance_document": "m3/PROVENANCE.md"
+    },
+    {
+      "path": "m3/discover_last_expected.json",
+      "kind": "synthetic_fixture",
+      "provenance_document": "m3/PROVENANCE.md"
+    },
+    {
+      "path": "m3/discover_last_response.json",
+      "kind": "synthetic_fixture",
+      "provenance_document": "m3/PROVENANCE.md"
+    },
+    {
+      "path": "m3/discover_tab_expected.json",
+      "kind": "synthetic_fixture",
+      "provenance_document": "m3/PROVENANCE.md"
+    },
+    {
+      "path": "m3/discover_tab_response.json",
+      "kind": "synthetic_fixture",
+      "provenance_document": "m3/PROVENANCE.md"
+    },
+    {
+      "path": "m3/hot_search_expected.json",
+      "kind": "synthetic_fixture",
+      "provenance_document": "m3/PROVENANCE.md"
+    },
+    {
+      "path": "m3/hot_search_fake_server_response.json",
+      "kind": "synthetic_fixture",
+      "provenance_document": "m3/PROVENANCE.md"
+    },
+    {
+      "path": "m3/hot_search_response.json",
+      "kind": "synthetic_fixture",
+      "provenance_document": "m3/PROVENANCE.md"
+    },
+    {
+      "path": "m3/new_releases_expected.json",
+      "kind": "synthetic_fixture",
+      "provenance_document": "m3/PROVENANCE.md"
+    },
+    {
+      "path": "m3/new_releases_response.json",
+      "kind": "synthetic_fixture",
+      "provenance_document": "m3/PROVENANCE.md"
+    },
+    {
+      "path": "m3/person_profile_expected.json",
+      "kind": "synthetic_fixture",
+      "provenance_document": "m3/PROVENANCE.md"
+    },
+    {
+      "path": "m3/person_profile_response.json",
+      "kind": "synthetic_fixture",
+      "provenance_document": "m3/PROVENANCE.md"
+    },
+    {
+      "path": "m3/person_works_expected.json",
+      "kind": "synthetic_fixture",
+      "provenance_document": "m3/PROVENANCE.md"
+    },
+    {
+      "path": "m3/person_works_response.json",
+      "kind": "synthetic_fixture",
+      "provenance_document": "m3/PROVENANCE.md"
+    },
+    {
+      "path": "m3/person_works_tabs_response.json",
+      "kind": "synthetic_fixture",
+      "provenance_document": "m3/PROVENANCE.md"
+    },
+    {
+      "path": "m3/PROVENANCE.md",
+      "kind": "provenance_document",
+      "provenance_document": "m3/PROVENANCE.md"
+    },
+    {
+      "path": "m3/rank_groups_expected.json",
+      "kind": "synthetic_fixture",
+      "provenance_document": "m3/PROVENANCE.md"
+    },
+    {
+      "path": "m3/rank_groups_response.json",
+      "kind": "synthetic_fixture",
+      "provenance_document": "m3/PROVENANCE.md"
+    },
+    {
+      "path": "m3/rank_rows_empty_expected.json",
+      "kind": "synthetic_fixture",
+      "provenance_document": "m3/PROVENANCE.md"
+    },
+    {
+      "path": "m3/rank_rows_empty_response.json",
+      "kind": "synthetic_fixture",
+      "provenance_document": "m3/PROVENANCE.md"
+    },
+    {
+      "path": "m3/rank_rows_expected.json",
+      "kind": "synthetic_fixture",
+      "provenance_document": "m3/PROVENANCE.md"
+    },
+    {
+      "path": "m3/rank_rows_last_expected.json",
+      "kind": "synthetic_fixture",
+      "provenance_document": "m3/PROVENANCE.md"
+    },
+    {
+      "path": "m3/rank_rows_last_response.json",
+      "kind": "synthetic_fixture",
+      "provenance_document": "m3/PROVENANCE.md"
+    },
+    {
+      "path": "m3/rank_rows_response.json",
+      "kind": "synthetic_fixture",
+      "provenance_document": "m3/PROVENANCE.md"
+    },
+    {
+      "path": "m3/registered_device_profile.json",
+      "kind": "synthetic_fixture",
+      "provenance_document": "m3/PROVENANCE.md"
+    },
+    {
+      "path": "m3/search_cues_expected.json",
+      "kind": "synthetic_fixture",
+      "provenance_document": "m3/PROVENANCE.md"
+    },
+    {
+      "path": "m3/search_cues_malformed_response.json",
+      "kind": "synthetic_fixture",
+      "provenance_document": "m3/PROVENANCE.md"
+    },
+    {
+      "path": "m3/search_cues_response.json",
+      "kind": "synthetic_fixture",
+      "provenance_document": "m3/PROVENANCE.md"
+    },
+    {
+      "path": "m3/search_service_error_response.json",
+      "kind": "synthetic_fixture",
+      "provenance_document": "m3/PROVENANCE.md"
+    },
+    {
+      "path": "m3/search_suggestions_expected.json",
+      "kind": "synthetic_fixture",
+      "provenance_document": "m3/PROVENANCE.md"
+    },
+    {
+      "path": "m3/search_suggestions_fallback_expected.json",
+      "kind": "synthetic_fixture",
+      "provenance_document": "m3/PROVENANCE.md"
+    },
+    {
+      "path": "m3/search_suggestions_fallback_response.json",
+      "kind": "synthetic_fixture",
+      "provenance_document": "m3/PROVENANCE.md"
+    },
+    {
+      "path": "m3/search_suggestions_response.json",
+      "kind": "synthetic_fixture",
+      "provenance_document": "m3/PROVENANCE.md"
+    },
+    {
+      "path": "m3/series_batch_response.json",
+      "kind": "synthetic_fixture",
+      "provenance_document": "m3/PROVENANCE.md"
+    },
+    {
+      "path": "m3/series_detail_expected.json",
+      "kind": "synthetic_fixture",
+      "provenance_document": "m3/PROVENANCE.md"
+    },
+    {
+      "path": "m3/series_detail_response.json",
+      "kind": "synthetic_fixture",
+      "provenance_document": "m3/PROVENANCE.md"
+    },
+    {
+      "path": "m3/series_detail_unknown_playability_response.json",
+      "kind": "synthetic_fixture",
+      "provenance_document": "m3/PROVENANCE.md"
+    },
+    {
+      "path": "m3/series_recommendations_expected.json",
+      "kind": "synthetic_fixture",
+      "provenance_document": "m3/PROVENANCE.md"
+    },
+    {
+      "path": "m3/series_recommendations_response.json",
+      "kind": "synthetic_fixture",
+      "provenance_document": "m3/PROVENANCE.md"
+    },
+    {
+      "path": "m3/series_seasons_expected.json",
+      "kind": "synthetic_fixture",
+      "provenance_document": "m3/PROVENANCE.md"
+    },
+    {
+      "path": "m3/series_seasons_response.json",
+      "kind": "synthetic_fixture",
+      "provenance_document": "m3/PROVENANCE.md"
+    },
+    {
+      "path": "m3/short_filter_expected.json",
+      "kind": "synthetic_fixture",
+      "provenance_document": "m3/PROVENANCE.md"
+    },
+    {
+      "path": "m3/short_filter_panel_expected.json",
+      "kind": "synthetic_fixture",
+      "provenance_document": "m3/PROVENANCE.md"
+    },
+    {
+      "path": "m3/short_filter_panel_response.json",
+      "kind": "synthetic_fixture",
+      "provenance_document": "m3/PROVENANCE.md"
+    },
+    {
+      "path": "m3/short_filter_response.json",
+      "kind": "synthetic_fixture",
+      "provenance_document": "m3/PROVENANCE.md"
+    },
+    {
+      "path": "m3/short_rank_actor_expected.json",
+      "kind": "synthetic_fixture",
+      "provenance_document": "m3/PROVENANCE.md"
+    },
+    {
+      "path": "m3/short_rank_actor_response.json",
+      "kind": "synthetic_fixture",
+      "provenance_document": "m3/PROVENANCE.md"
+    },
+    {
+      "path": "m3/short_rank_work_expected.json",
+      "kind": "synthetic_fixture",
+      "provenance_document": "m3/PROVENANCE.md"
+    },
+    {
+      "path": "m3/short_rank_work_response.json",
+      "kind": "synthetic_fixture",
+      "provenance_document": "m3/PROVENANCE.md"
+    },
+    {
+      "path": "m4/dynamic_dash_expected.json",
+      "kind": "synthetic_fixture",
+      "provenance_document": "m4/PROVENANCE.md"
+    },
+    {
+      "path": "m4/dynamic_dash_response.json",
+      "kind": "synthetic_fixture",
+      "provenance_document": "m4/PROVENANCE.md"
+    },
+    {
+      "path": "m4/playback_json_nulls_expected.json",
+      "kind": "synthetic_fixture",
+      "provenance_document": "m4/PROVENANCE.md"
+    },
+    {
+      "path": "m4/playback_json_nulls.json",
+      "kind": "synthetic_fixture",
+      "provenance_document": "m4/PROVENANCE.md"
+    },
+    {
+      "path": "m4/playback_stream_json_nulls_expected.json",
+      "kind": "synthetic_fixture",
+      "provenance_document": "m4/PROVENANCE.md"
+    },
+    {
+      "path": "m4/playback_stream_json_nulls.json",
+      "kind": "synthetic_fixture",
+      "provenance_document": "m4/PROVENANCE.md"
+    },
+    {
+      "path": "m4/PROVENANCE.md",
+      "kind": "provenance_document",
+      "provenance_document": "m4/PROVENANCE.md"
+    },
+    {
+      "path": "m4/spade_expected.json",
+      "kind": "synthetic_fixture",
+      "provenance_document": "m4/PROVENANCE.md"
+    },
+    {
+      "path": "m5/cenc_8byte_iv.json",
+      "kind": "synthetic_fixture",
+      "provenance_document": "m5/PROVENANCE.md"
+    },
+    {
+      "path": "m5/encrypted_sample.json",
+      "kind": "synthetic_fixture",
+      "provenance_document": "m5/PROVENANCE.md"
+    },
+    {
+      "path": "m5/PROVENANCE.md",
+      "kind": "provenance_document",
+      "provenance_document": "m5/PROVENANCE.md"
+    },
+    {
+      "path": "m6/PROVENANCE.md",
+      "kind": "provenance_document",
+      "provenance_document": "m6/PROVENANCE.md"
+    },
+    {
+      "path": "m6/range_cases.json",
+      "kind": "synthetic_fixture",
+      "provenance_document": "m6/PROVENANCE.md"
+    },
+    {
+      "path": "m6/runtime_limits.json",
+      "kind": "synthetic_fixture",
+      "provenance_document": "m6/PROVENANCE.md"
+    },
+    {
+      "path": "m7/abi_contract.json",
+      "kind": "synthetic_fixture",
+      "provenance_document": "m7/PROVENANCE.md"
+    },
+    {
+      "path": "m7/fixture_provenance.json",
+      "kind": "provenance_document",
+      "provenance_document": "m7/PROVENANCE.md"
+    },
+    {
+      "path": "m7/PROVENANCE.md",
+      "kind": "provenance_document",
+      "provenance_document": "m7/PROVENANCE.md"
+    },
+    {
+      "path": "m7/version_manifest.json",
+      "kind": "synthetic_fixture",
+      "provenance_document": "m7/PROVENANCE.md"
+    }
+  ],
+  "source_map": {
+    "base_revision": "5bf7a6325001b95307760f2cfc32022947fa1570",
+    "inherited_entry_count": 116,
+    "m8_authored_supplements": [
+      {
+        "path": "m1/PROVENANCE.md",
+        "origin_revision": "1a2876b276c724b79175cd80b82055d9e4f52c24",
+        "origin_class": "m8_authored_supplement",
+        "present_at_base": false
+      },
+      {
+        "path": "m2/PROVENANCE.md",
+        "origin_revision": "1a2876b276c724b79175cd80b82055d9e4f52c24",
+        "origin_class": "m8_authored_supplement",
+        "present_at_base": false
+      },
+      {
+        "path": "m3/PROVENANCE.md",
+        "origin_revision": "1a2876b276c724b79175cd80b82055d9e4f52c24",
+        "origin_class": "m8_authored_supplement",
+        "present_at_base": false
+      },
+      {
+        "path": "m7/PROVENANCE.md",
+        "origin_revision": "1a2876b276c724b79175cd80b82055d9e4f52c24",
+        "origin_class": "m8_authored_supplement",
+        "present_at_base": false
+      }
+    ],
+    "mapping_limit": "The origin revision records when each supplement entered this repository and is not independent proof of authorship, copyright ownership, source rights or permission to redistribute."
+  }
+}

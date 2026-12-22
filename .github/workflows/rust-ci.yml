@@ -1,0 +1,95 @@
+name: Rust Fast CI
+# V2 migration rerun: verify formatted sources and the regenerated dependency lock.
+
+on:
+  push:
+    branches: [main, v2-native-streaming]
+    paths-ignore:
+      - 'docs/**'
+      - 'README.md'
+      - 'AGENTS.md'
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rust-fast-ci-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  fast:
+    name: Format, Clippy, Build, Test and License
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Detect workspace (M0 seed may be documentation-only)
+        id: workspace
+        shell: bash
+        run: |
+          if [[ -f Cargo.toml ]]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "Workspace not created yet; M0 DEVELOPER must create it."
+          fi
+      - uses: dtolnay/rust-toolchain@1.88.0
+        if: steps.workspace.outputs.ready == 'true'
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+        if: steps.workspace.outputs.ready == 'true'
+      - name: Verify release panic and unsafe policy
+        if: steps.workspace.outputs.ready == 'true'
+        run: |
+          python3 - <<'PY'
+          import pathlib, tomllib
+          p = tomllib.loads(pathlib.Path("Cargo.toml").read_text())
+          assert p.get("workspace", {}).get("lints", {}).get("rust", {}).get("unsafe_code") == "deny"
+          assert p.get("profile", {}).get("release", {}).get("panic") == "unwind"
+          PY
+      - name: Format
+        if: steps.workspace.outputs.ready == 'true'
+        run: cargo fmt --all -- --check
+      - name: Clippy
+        if: steps.workspace.outputs.ready == 'true'
+        run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: Build
+        if: steps.workspace.outputs.ready == 'true'
+        run: cargo build --workspace --all-targets --locked
+      - name: Test
+        if: steps.workspace.outputs.ready == 'true'
+        run: cargo test --workspace --all-targets --locked
+      - uses: actions/setup-go@v5
+        if: steps.workspace.outputs.ready == 'true'
+        with:
+          go-version: '1.26.0'
+          cache: false
+      - name: Verify V103 registration and heartbeat against pinned Go Core
+        if: steps.workspace.outputs.ready == 'true'
+        run: bash tools/verify-v103-registration-parity.sh
+      - name: M8 fixture provenance and Android package contract verifier
+        if: steps.workspace.outputs.ready == 'true'
+        run: cargo run --locked -p parity-cli -- verify-m8
+      - name: Dependency license and advisory checks
+        if: steps.workspace.outputs.ready == 'true' && hashFiles('deny.toml') != ''
+        uses: EmbarkStudios/cargo-deny-action@v2
+        with:
+          command: check advisories bans licenses sources
+      - name: Report M0 seed state
+        if: steps.workspace.outputs.ready == 'false'
+        run: echo "Seed documentation committed. Rust workspace bootstrap is the first M0 work item."
+
+  msrv-1-88:
+    name: Rust 1.88 MSRV build and tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.88.0
+      - uses: Swatinem/rust-cache@v2
+      - name: Build on declared MSRV
+        run: cargo build --workspace --all-targets --locked
+      - name: Test on declared MSRV
+        run: cargo test --workspace --all-targets --locked

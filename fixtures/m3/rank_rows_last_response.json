@@ -1,0 +1,14 @@
+{
+  "code": 0,
+  "data": {
+    "has_more": false,
+    "next_offset": 0,
+    "cell_view": {
+      "book_data": [{
+        "book_id": "7100000000000903",
+        "book_name": "Copper Atlas",
+        "recommend_info": {"rank": 3}
+      }]
+    }
+  }
+}

@@ -1,0 +1,10 @@
+[
+  {
+    "status": 200,
+    "body": "{\"device_id_str\":7100000000000011,\"install_id_str\":\"7200000000000022\",\"klink_egdi\":\"synthetic-egdi\"}"
+  },
+  {
+    "status": 200,
+    "body": "{\"device_id_str\":\"7100000000000033\",\"install_id_str\":7200000000000044,\"egdi\":\"synthetic-egdi-alias\"}"
+  }
+]

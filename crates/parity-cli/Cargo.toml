@@ -1,0 +1,22 @@
+[package]
+name = "parity-cli"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Fixture-driven compatibility verification for Beixiaoguo Core."
+
+[dependencies]
+core-ffi = { path = "../core-ffi" }
+core-media = { path = "../core-media" }
+core-protocol = { path = "../core-protocol" }
+core-model = { path = "../core-model" }
+core-playback = { path = "../core-playback" }
+core-runtime = { path = "../core-runtime" }
+rpc-http = { path = "../rpc-http" }
+serde.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true

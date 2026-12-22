@@ -1,0 +1,19 @@
+{
+  "items": [{
+    "id": "7100000000000812",
+    "title": "Amber Harbor",
+    "description": "Synthetic preloaded synopsis",
+    "cover_url": "https://media.example/amber.jpg",
+    "cover_expires_at": "0001-01-01T00:00:00Z",
+    "episode_count": 12
+  }],
+  "has_more": true,
+  "continuation": {
+    "cell_id": "7100000000000811",
+    "session_id": "discovery-session-a",
+    "client_template": "2",
+    "show_type": "169",
+    "tab_type": "16",
+    "offset": 0
+  }
+}

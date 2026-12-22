@@ -1,0 +1,10 @@
+{
+  "code": 0,
+  "data": {
+    "category_tab_config": {
+      "default_tab": 8,
+      "tab_name_list": ["All", "Men", "Women"],
+      "tab_type_list": [8, "1", 0]
+    }
+  }
+}

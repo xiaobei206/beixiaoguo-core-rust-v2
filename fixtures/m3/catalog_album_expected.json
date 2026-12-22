@@ -1,0 +1,24 @@
+{
+  "id": "7100000000000801",
+  "title": "Collection",
+  "description": "line one line two",
+  "cover_url": "https://media.example/a.jpg?x-expires=1796420000",
+  "cover_expires_at": "2026-12-04T21:33:20Z",
+  "season_count": 2,
+  "seasons": [
+    {
+      "series_id": "7100000000000802",
+      "title": "Season 1",
+      "index": 1,
+      "cover_url": "https://media.example/s1.jpg",
+      "episode_count": 24,
+      "status": 1
+    },
+    {
+      "series_id": "7100000000000803",
+      "title": "Season 2",
+      "index": 2,
+      "status": 2
+    }
+  ]
+}

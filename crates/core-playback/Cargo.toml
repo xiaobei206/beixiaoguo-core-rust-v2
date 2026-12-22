@@ -1,0 +1,26 @@
+[package]
+name = "core-playback"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Playback selection, protected stream handling and V103 parsing."
+
+[dependencies]
+core-model = { path = "../core-model" }
+core-protocol = { path = "../core-protocol" }
+aes.workspace = true
+cbc.workspace = true
+flate2.workspace = true
+md-5.workspace = true
+sha2.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+zeroize = "=1.9.2"
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+getrandom = "=0.2.17"
+
+[lints]
+workspace = true

@@ -1,0 +1,3 @@
+# CI-only SPDX 2.3 parser/document validator and pinned license/exception identifier data.
+spdx-tools==0.8.5
+license-expression==30.4.4

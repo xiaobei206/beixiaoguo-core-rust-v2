@@ -1,0 +1,8 @@
+{
+  "request_timeout_ms": 15000,
+  "max_response_body_bytes": 8388608,
+  "max_request_body_bytes": 1048576,
+  "max_concurrent_requests": 4,
+  "request_budget": 8,
+  "max_redirects": 10
+}

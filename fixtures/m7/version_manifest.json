@@ -1,0 +1,29 @@
+{
+  "schema_version": 1,
+  "core_version": "0.1.0",
+  "minimum_abi_version": 2,
+  "maximum_abi_version": 2,
+  "assets": [
+    {
+      "platform": "android",
+      "architecture": "arm64-v8a",
+      "url": "https://updates.example.invalid/synthetic/beixiaoguo-core-android-arm64.aar",
+      "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "size_bytes": 42
+    },
+    {
+      "platform": "android",
+      "architecture": "x86_64",
+      "url": "https://updates.example.invalid/synthetic/beixiaoguo-core-android-x86_64.aar",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size_bytes": 43
+    },
+    {
+      "platform": "ios",
+      "architecture": "arm64-device",
+      "url": "https://updates.example.invalid/synthetic/beixiaoguo-core-ios.xcframework.zip",
+      "sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+      "size_bytes": 44
+    }
+  ]
+}

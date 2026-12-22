@@ -1,0 +1,15 @@
+{
+  "code": 0,
+  "data": {
+    "video_data": {
+      "series_id_str": "7100000000000101",
+      "series_title": "Unknown playability",
+      "video_list": [
+        {
+          "vid": "7200000000000101",
+          "vid_index": 1
+        }
+      ]
+    }
+  }
+}

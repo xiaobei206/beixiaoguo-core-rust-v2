@@ -1,0 +1,21 @@
+{
+  "episode_id": "episode-m4-001",
+  "video_id": "video-m4-001",
+  "media_type": "dash",
+  "duration_seconds": 121,
+  "audio_url": "https://media.invalid/audio.m4a",
+  "streams": [
+    {
+      "definition": "720p",
+      "quality": "720P",
+      "codec": "h264",
+      "width": 1280,
+      "height": 720,
+      "bitrate": 1600000,
+      "url": "https://media.invalid/video.mpd",
+      "dash": true,
+      "protected": true,
+      "encryption": "spade"
+    }
+  ]
+}

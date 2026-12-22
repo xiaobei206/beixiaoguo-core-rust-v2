@@ -1,0 +1,8 @@
+{
+  "code": "0",
+  "data": [
+    {
+      "lynx_data": "[{\"cell_name\":\"guess\",\"video_data\":[{\"series_id\":7100000000000801,\"title\":\"Synthetic Guess\",\"cover\":\"https://media.invalid/guess.jpg\",\"episode_cnt\":8,\"content_type\":1}]},{\"cell_name\":\"boards\",\"cell_data\":[{\"cell_name\":\"Synthetic Hot Board\",\"video_data\":[{\"series_id\":\"7100000000000811\",\"title\":\"Synthetic Hot Work\",\"cover\":\"https://media.invalid/hot.jpg\",\"episode_cnt\":\"12\",\"content_type\":\"1\",\"card_tips\":\"synthetic score\",\"rec_text\":\"synthetic heat\",\"tag_info\":{\"text\":\"synthetic tag\"}}],\"video_topic\":[{\"topic_id\":7100000000001015,\"title\":\"Synthetic Topic\",\"url\":\"dragon8662://search?directQueryWord=synthetic%20topic\",\"secondary_info_list\":[{\"content\":\"synthetic topic heat\"}]}]}]}]"
+    }
+  ]
+}

@@ -1,0 +1,28 @@
+{
+  "code": 0,
+  "data": {
+    "ugc_user": {
+      "user_id": "7100000000000401",
+      "base_info": {
+        "user_name": "  Sample Author  ",
+        "description": "Public profile.",
+        "user_avatar": "https://media.example.invalid/avatar.png"
+      },
+      "user_tag": {
+        "sub_title_list": [
+          {"text": "演员"},
+          {"text": "  制片人 "}
+        ]
+      },
+      "user_relation": {
+        "fans_num": "128",
+        "recv_digged_count": 34
+      },
+      "user_expand": {
+        "sub_title_list": [
+          {"text": "已认证"}
+        ]
+      }
+    }
+  }
+}

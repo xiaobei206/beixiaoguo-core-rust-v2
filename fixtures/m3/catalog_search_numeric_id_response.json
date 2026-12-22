@@ -1,0 +1,23 @@
+{
+  "code": "0",
+  "search_tabs": [
+    {
+      "tab_type": 11,
+      "has_more": false,
+      "data": [
+        {
+          "video_data": {
+            "series_id": 1234567890,
+            "video_detail": {
+              "series_title": "Numeric ID",
+              "series_intro": "",
+              "series_cover": "",
+              "episode_cnt": 0,
+              "video_list": []
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

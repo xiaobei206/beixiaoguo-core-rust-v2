@@ -1,0 +1,18 @@
+{
+  "code": 0,
+  "data": {
+    "selector_rows": [],
+    "video_data": [
+      {
+        "series_id_str": "7100000000000403",
+        "series_title": "Sample Filtered Series",
+        "series_intro": "first line\n  second line",
+        "series_cover": "https://media.example.invalid/filtered-cover.jpg",
+        "episode_cnt": "24"
+      }
+    ],
+    "next_offset": 18,
+    "has_more": true,
+    "session_id": "filter-session-1"
+  }
+}

@@ -1,0 +1,21 @@
+{
+  "cell_title": "Related works",
+  "session_id": "related-session",
+  "items": [
+    {
+      "id": "7100000000000703",
+      "title": "River Market",
+      "description": "line one line two",
+      "cover_url": "https://media.invalid/cover.jpg",
+      "cover_expires_at": "0001-01-01T00:00:00Z",
+      "episode_count": 12
+    },
+    {
+      "id": "7100000000000704",
+      "title": "Second related",
+      "cover_url": "https://media.invalid/second.jpg",
+      "cover_expires_at": "0001-01-01T00:00:00Z",
+      "episode_count": 8
+    }
+  ]
+}

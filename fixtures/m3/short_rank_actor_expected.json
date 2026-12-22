@@ -1,0 +1,13 @@
+{
+  "contents": [{
+    "id":"ranklist_celebrity","name":"演员","selected":true,"boards":[]
+  }],
+  "items": [{
+    "position":1,"score":"700万人气","actor_id":"7100000000001401",
+    "user_id":"7100000000001301","actor":"Synthetic Actor",
+    "avatar_url":"https://media.example.invalid/actor-1.jpg",
+    "intro":"Synthetic intro","details":["12部作品","代表作：Synthetic Work"],
+    "change":{"kind":1,"places":2}
+  }],
+  "has_more":false
+}

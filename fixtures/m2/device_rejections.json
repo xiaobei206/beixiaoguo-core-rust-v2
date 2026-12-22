@@ -1,0 +1,22 @@
+[
+  {
+    "status": 200,
+    "body": "{\"code\":0,\"BaseResp\":{\"StatusCode\":263175}}",
+    "rejected": true
+  },
+  {
+    "status": 200,
+    "body": "{\"code\":\"0\",\"BaseResp\":{\"StatusCode\":\"263176\"}}",
+    "rejected": true
+  },
+  {
+    "status": 200,
+    "body": "{\"code\":10001,\"BaseResp\":{\"StatusCode\":263175}}",
+    "rejected": false
+  },
+  {
+    "status": 503,
+    "body": "{\"code\":0,\"BaseResp\":{\"StatusCode\":263175}}",
+    "rejected": false
+  }
+]

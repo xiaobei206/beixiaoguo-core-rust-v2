@@ -1,0 +1,141 @@
+[
+  {
+    "family": "legacy",
+    "url": "https://api.example.invalid/search?ts=1796292672&_rticket=1796292672345",
+    "valid": true
+  },
+  {
+    "family": "mobile_sign_v3",
+    "url": "https://api.example.invalid/suggest?query=test&ts=1796292672&_rticket=1796292672345",
+    "valid": true
+  },
+  {
+    "family": "legacy",
+    "url": "https://api.example.invalid/search?ts=1796292672&_rticket=1000",
+    "valid": false
+  },
+  {
+    "family": "playback_v5",
+    "url": "https://api.example.invalid/video?_rticket=1796292672345",
+    "valid": false
+  },
+  {
+    "family": "playback_v5",
+    "url": "https://api.example.invalid/video?aid=42&_rticket=1796292672345",
+    "valid": true
+  },
+  {
+    "family": "playback_v5",
+    "url": "https://api.example.invalid/video?ts=1796292672&_rticket=1796292672345",
+    "valid": false
+  },
+  {
+    "family": "legacy",
+    "url": "https://api.example.invalid/novel/player/video_detail/v1/?%74s=1796292672&_rticket=1796292672345",
+    "valid": true,
+    "method": "POST",
+    "route_family": "legacy"
+  },
+  {
+    "family": "legacy",
+    "url": "https://api.example.invalid/a?ts=2&ts=1796292672&_rticket=1796292672345",
+    "valid": false
+  },
+  {
+    "family": "legacy",
+    "url": "https://api.example.invalid/a?ts=2&%74s=1796292672&_rticket=1796292672345",
+    "valid": false
+  },
+  {
+    "family": "legacy",
+    "url": "https://api.example.invalid/a?ts=1796292672&_rticket=1796292672345&_rticket=1796292672345",
+    "valid": false
+  },
+  {
+    "family": "legacy",
+    "url": "https://api.example.invalid/a?ts=1796292672&malformed&_rticket=1796292672345",
+    "valid": false
+  },
+  {
+    "family": "legacy",
+    "url": "https://api.example.invalid/a?%ZZ=1796292672&_rticket=1796292672345",
+    "valid": false
+  },
+  {
+    "family": "playback_v5",
+    "url": "https://api.example.invalid/reading/bookapi/bookmall/cell/change/v1/?%63ell_id=7470092475068071998&_rticket=2000",
+    "valid": true,
+    "method": "GET",
+    "route_family": "playback_v5"
+  },
+  {
+    "family": "playback_v5",
+    "url": "https://api.example.invalid/reading/bookapi/bookmall/cell/change/v1/?cell_id=%37%34%37%30%30%39%32%34%37%35%30%36%38%30%37%31%39%39%38&_rticket=2000",
+    "valid": true,
+    "method": "GET",
+    "route_family": "playback_v5"
+  },
+  {
+    "family": "playback_v5",
+    "url": "https://api.example.invalid/novel/player/video_detail/v1/?%74s%ZZ=1&_rticket=1000",
+    "valid": false,
+    "method": "POST",
+    "route_family": null
+  },
+  {
+    "family": "legacy",
+    "url": "https://api.example.invalid?redirect=/reading/bookapi/search/cue/v1/&ts=1796292672&_rticket=1796292672345",
+    "valid": true,
+    "method": "GET",
+    "route_family": null
+  },
+  {
+    "family": "legacy",
+    "url": "https://api.example.invalid/reading/bookapi/search/cue/v1/?ts=1796292672&_rticket=1796292672345",
+    "valid": true,
+    "method": "get",
+    "route_family": null
+  },
+  {
+    "family": "legacy",
+    "url": "http://api.example.invalid/reading/bookapi/search/cue/v1/?ts=1796292672&_rticket=1796292672345",
+    "valid": false,
+    "method": "GET",
+    "route_family": null
+  },
+  {
+    "family": "legacy",
+    "url": "https://api.example.invalid/reading/bookapi/bookmall/cell/change/v1/?cell_id=7470092475068071998&%63ell_id=7470092475068071998&_rticket=2000",
+    "valid": false,
+    "method": "GET",
+    "route_family": "legacy"
+  },
+  {
+    "family": "legacy",
+    "url": "https://api.example.invalid/reading/bookapi/search/cue/v%31/?ts=1796292672&_rticket=1796292672345",
+    "valid": true,
+    "method": "GET",
+    "route_family": "legacy"
+  },
+  {
+    "family": "legacy",
+    "url": "https://api.example.invalid/reading/bookapi/search/cue/v%ZZ/?ts=1796292672&_rticket=1796292672345",
+    "valid": false,
+    "method": "GET",
+    "route_family": null
+  },
+  {
+    "family": "legacy",
+    "url": "https://api.example.invalid/novel/commentapi/user/profile/%31%32%33/v1?ts=1796292672&_rticket=1796292672345",
+    "valid": true,
+    "method": "POST",
+    "route_family": "legacy"
+  },
+  {
+    "family": "playback_v5",
+    "url": "https://api.example.invalid/novel/commentapi/comment/list/%31%32%33/v1/?aid=42&_rticket=2000",
+    "valid": true,
+    "method": "POST",
+    "route_family": "playback_v5"
+  }
+]

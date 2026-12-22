@@ -1,0 +1,22 @@
+{
+  "items": [
+    {
+      "id": "7100000000000901",
+      "title": "Brass Compass",
+      "author": "Synthetic Author",
+      "cover_url": "https://media.example/rank-brass.jpg",
+      "rank": 1,
+      "rank_score": "2550万热度"
+    },
+    {
+      "id": "7100000000000902",
+      "title": "Silver Orchard",
+      "author": "Second Author",
+      "cover_url": "https://media.example/rank-silver.jpg",
+      "rank": 2,
+      "rank_score": "782"
+    }
+  ],
+  "has_more": true,
+  "next_offset": 20
+}
