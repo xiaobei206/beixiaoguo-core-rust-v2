@@ -411,7 +411,7 @@ impl CencMp4Index {
         {
             // Header scanning is sequential. A bounded read-ahead window avoids one
             // upstream HTTP Range request per small top-level box header.
-            let mut buffered_source = BufReader::with_capacity(RANGE_CHUNK_BYTES, &mut *source);
+            let mut buffered_source = BufReader::with_capacity(STREAM_BUFFER_BYTES, &mut *source);
             scan_lazy_fragment_headers(&mut buffered_source, &mut state, self.file_length, &range)?;
         }
 
