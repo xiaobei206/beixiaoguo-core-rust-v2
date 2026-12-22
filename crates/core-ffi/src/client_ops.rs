@@ -23,8 +23,7 @@ use core_runtime::protocol::catalog::{
 use core_runtime::protocol::danmaku::DanmakuOptions;
 use core_runtime::protocol::{
     DeviceProtocol, HttpRequest, HttpResponse, RedirectPolicy, Signature, SignatureBackend,
-    SigningInput, V103BuiltinSignatureBackend, V103CatalogProtocol, V103DeviceProtocol,
-    V103Signer,
+    SigningInput, V103BuiltinSignatureBackend, V103CatalogProtocol, V103DeviceProtocol, V103Signer,
 };
 use core_runtime::{
     DeviceLifecycleAction, RuntimeError, SeriesBatchDeviceLifecycleHost,
