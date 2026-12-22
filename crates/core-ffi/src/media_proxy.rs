@@ -1217,7 +1217,7 @@ impl HostMediaSource {
                 } else {
                     RpcError::InvalidRequest
                 }
-            })?
+            })?;
         Ok(Some(Arc::new(snapshot)))
     }
 
