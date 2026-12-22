@@ -143,9 +143,7 @@ pub fn parse_sinf(bytes: &[u8], limits: &MediaLimits) -> Result<CencProtectionIn
                 None
             }
             0 => {
-                return Err(MediaError::InvalidBox(
-                    "cenc constant IV is not supported",
-                ));
+                return Err(MediaError::InvalidBox("cenc constant IV is not supported"));
             }
             _ => return Err(MediaError::InvalidBox("invalid default IV size")),
         }

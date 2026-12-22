@@ -862,7 +862,10 @@ mod tests {
             1_800_000_000,
             0x1234,
         );
-        assert_eq!(golden, "8404341200006054f1d3bfe2dd90abd52ffdaa16feece34d7db2");
+        assert_eq!(
+            golden,
+            "8404341200006054f1d3bfe2dd90abd52ffdaa16feece34d7db2"
+        );
         let with_body = passport_gorgon(
             "m4.synthetic=1&channel=test",
             b"synthetic-passport-gorgon-vector",
