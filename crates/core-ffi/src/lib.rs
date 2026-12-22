@@ -442,9 +442,7 @@ impl Client {
                     .reset_native_pool()
                     .map_err(api_error_from_core)?;
                 #[cfg(not(test))]
-                self.transport
-                    .reset_pool()
-                    .map_err(api_error_from_core)?;
+                self.transport.reset_pool().map_err(api_error_from_core)?;
                 Ok(Value::String(String::new()))
             }
             "ResetProfile" => {
