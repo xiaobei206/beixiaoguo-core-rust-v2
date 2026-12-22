@@ -818,7 +818,11 @@ mod tests {
         client.read_to_end(&mut response)?;
         let response = String::from_utf8(response)?;
         assert!(response.contains("HTTP/1.1 206 Partial Content"));
-        assert!(response.to_ascii_lowercase().contains("content-range: bytes 2-5/10"));
+        assert!(
+            response
+                .to_ascii_lowercase()
+                .contains("content-range: bytes 2-5/10")
+        );
         assert!(response.ends_with("cdef"));
 
         let mut rejected = TcpStream::connect(address)?;
