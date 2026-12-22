@@ -64,10 +64,7 @@ impl<T: RoundTripper, B: SignatureBackend> V103PlaybackTransport<T, B> {
     }
 
     /// Shares the in-flight request counter with other per-operation transport adapters.
-    pub fn with_shared_active_requests(
-        mut self,
-        active_requests: Arc<AtomicUsize>,
-    ) -> Self {
+    pub fn with_shared_active_requests(mut self, active_requests: Arc<AtomicUsize>) -> Self {
         self.active_requests = active_requests;
         self
     }
