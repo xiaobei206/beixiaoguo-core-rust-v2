@@ -3185,22 +3185,32 @@ mod tests {
     }
 
     #[test]
-    fn lazy_index_falls_back_when_progressive_moov_is_followed_by_moof(
-    ) -> Result<(), Box<dyn std::error::Error>> {
+    fn lazy_index_falls_back_when_progressive_moov_is_followed_by_moof()
+    -> Result<(), Box<dyn std::error::Error>> {
         let (ciphertext, encryption) = encrypted_sample();
         let mut file = progressive_file(&ciphertext, &encryption);
 
-        // Reuse a valid moof+mdat pair, but append it after a non-fragmented moov.
-        // This hybrid shape makes the lazy metadata scan stop before EOF.
-        let fragment = fragmented_file(&ciphertext, &encryption);
-        let moof_type = fragment
-            .windows(4)
-            .position(|window| window == b"moof")
-            .ok_or_else(|| std::io::Error::other("fragment has no moof box"))?;
-        let fragment_start = moof_type
-            .checked_sub(4)
-            .ok_or_else(|| std::io::Error::other("invalid moof box offset"))?;
-        file.extend_from_slice(&fragment[fragment_start..]);
+        // This hybrid has a protected progressive sample and a subsequent fragmented
+        // sample. The tfhd carries sample_description_index explicitly because this
+        // progressive moov intentionally has no mvex/trex defaults.
+        let mut tfhd_payload = 1u32.to_be_bytes().to_vec();
+        tfhd_payload.extend_from_slice(&1u32.to_be_bytes());
+        let tfhd = full_box(b"tfhd", 0x020002, &tfhd_payload);
+        let make_moof = |data_offset: i32| {
+            let mut trun_payload = 1u32.to_be_bytes().to_vec();
+            trun_payload.extend_from_slice(&data_offset.to_be_bytes());
+            trun_payload.extend_from_slice(&(ciphertext.len() as u32).to_be_bytes());
+            let trun = full_box(b"trun", 0x000201, &trun_payload);
+            let mut traf_payload = tfhd.clone();
+            traf_payload.extend_from_slice(&trun);
+            traf_payload.extend_from_slice(&senc(&encryption));
+            let traf = box_bytes(b"traf", &traf_payload);
+            box_bytes(b"moof", &traf)
+        };
+        let first_moof = make_moof(0);
+        let moof_data_offset = i32::try_from(first_moof.len() + 8)?;
+        file.extend_from_slice(&make_moof(moof_data_offset));
+        file.extend_from_slice(&box_bytes(b"mdat", &ciphertext));
 
         let index = CencMp4Index::build_lazy(Cursor::new(file.clone()))?;
         assert!(!index.is_lazy(), "hybrid MP4 must use the complete index");

@@ -2837,13 +2837,7 @@ mod tests {
             ("device_id".to_owned(), "12345".to_owned()),
             ("iid".to_owned(), "67890".to_owned()),
         ];
-        let result = sign_playback_v5(
-            &state,
-            &pairs,
-            i64::MAX,
-            None,
-            Some(test_v3_entropy()),
-        );
+        let result = sign_playback_v5(&state, &pairs, i64::MAX, None, Some(test_v3_entropy()));
         assert!(result.is_err());
     }
 
