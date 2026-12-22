@@ -557,29 +557,33 @@ mod tests {
     ];
     const PLAINTEXT: &[u8] = b"BXG synthetic M5 media payload; no real title, account, or content. Random seek and Byte Range must stay byte-exact across AES-CTR blocks! End.";
     #[test]
-    fn ctr_batched_transform_roundtrips_unaligned_multi_block_ranges() {
-        let cipher = CencCipher::new(&KEY, &IV).unwrap();
+    fn ctr_batched_transform_roundtrips_unaligned_multi_block_ranges()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let cipher = CencCipher::new(&KEY, &IV)?;
         let original = (0..517)
             .map(|index| (index * 37 % 256) as u8)
             .collect::<Vec<_>>();
         let mut transformed = original.clone();
 
-        cipher.apply_at(3, &mut transformed[3..]).unwrap();
+        cipher.apply_at(3, &mut transformed[3..])?;
         assert_ne!(transformed, original);
-        cipher.apply_at(3, &mut transformed[3..]).unwrap();
+        cipher.apply_at(3, &mut transformed[3..])?;
         assert_eq!(transformed, original);
 
-        let preexpanded = Aes128::new_from_slice(&KEY).unwrap();
+        let preexpanded = Aes128::new_from_slice(&KEY)
+            .map_err(|_| std::io::Error::other("valid AES-128 key was rejected"))?;
         let mut direct = original[3..].to_vec();
-        CencCipher::apply_with_aes128(&preexpanded, &IV, 3, &mut direct).unwrap();
+        CencCipher::apply_with_aes128(&preexpanded, &IV, 3, &mut direct)?;
         let mut via_cipher = original[3..].to_vec();
-        cipher.apply_at(3, &mut via_cipher).unwrap();
+        cipher.apply_at(3, &mut via_cipher)?;
         assert_eq!(direct, via_cipher);
+        Ok(())
     }
 
     #[test]
-    fn ctr_counter_overflow_is_rejected_before_buffer_mutation() {
-        let cipher = CencCipher::new(&KEY, &[0xff; AES_BLOCK_BYTES]).unwrap();
+    fn ctr_counter_overflow_is_rejected_before_buffer_mutation()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let cipher = CencCipher::new(&KEY, &[0xff; AES_BLOCK_BYTES])?;
         let mut bytes = [0x5a; AES_BLOCK_BYTES + 1];
         let original = bytes;
         assert!(matches!(
@@ -587,6 +591,7 @@ mod tests {
             Err(MediaError::CounterOverflow)
         ));
         assert_eq!(bytes, original);
+        Ok(())
     }
 
     const CIPHER_HEX: &str = "9b2863ac22f5952cc852b8af1b307a1c583af7de70f45658b08a9a2bec655f5321739bfd6999291e4dbea7095ad430350d96f02543ae71154e172e0b830abae121413d295e9a9fc07886a6279d14770e258c950592016f56f0a7f3ec1de651aa5a486f0e19be75c300fcd77554acd24fa8f1ed07efb74a9b6a4d14c41565ea81bde136d727c7396899181ff9ad7757";
