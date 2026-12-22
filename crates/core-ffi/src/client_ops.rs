@@ -1,7 +1,7 @@
 //! Concrete mobile operations composed from the typed Rust protocols.
 //!
-//! Host callbacks provide only raw HTTP exchange, request signing and registration-envelope
-//! encoding. Parsing, ordering, lifecycle state transitions and response validation remain in Rust.
+//! Production uses the built-in V103 registration and signing implementations. Platform
+//! callback adapters exist only in test builds; parsing, lifecycle and validation remain Rust-owned.
 
 use std::collections::{BTreeMap, HashSet};
 use std::sync::atomic::Ordering;
@@ -20,8 +20,9 @@ use core_runtime::protocol::catalog::{
 };
 use core_runtime::protocol::danmaku::DanmakuOptions;
 use core_runtime::protocol::{
-    DeviceProtocol, HttpRequest, HttpResponse, RedirectPolicy, V103CatalogProtocol,
-    V103DeviceProtocol, V103Signer,
+    DeviceProtocol, HttpRequest, HttpResponse, RedirectPolicy, Signature, SignatureBackend,
+    SigningInput, V103BuiltinSignatureBackend, V103CatalogProtocol, V103DeviceProtocol,
+    V103RegistrationEnvelopeEncoder, V103Signer,
 };
 use core_runtime::{
     DeviceLifecycleAction, RuntimeError, SeriesBatchDeviceLifecycleHost,
@@ -30,10 +31,59 @@ use core_runtime::{
 use serde::Serialize;
 use serde_json::{Value, json};
 
+#[cfg(test)]
 use super::host::{CallbackHost, CallbackRegistrationEncoder, CallbackSignatureBackend};
 use super::{ApiError, ApiResult, Client, api_error_from_core, lock_unpoison};
 
 const MAX_TRACKED_SEARCH_SOURCES: usize = 8;
+
+#[cfg(test)]
+type FfiRegistrationEncoder = CallbackRegistrationEncoder;
+#[cfg(not(test))]
+type FfiRegistrationEncoder = V103RegistrationEnvelopeEncoder;
+
+struct FfiSignatureBackend {
+    #[cfg(test)]
+    callback: CallbackSignatureBackend,
+    #[cfg(not(test))]
+    builtin: std::sync::Arc<V103BuiltinSignatureBackend>,
+}
+
+impl FfiSignatureBackend {
+    #[cfg(test)]
+    fn new(
+        host: Option<std::sync::Arc<CallbackHost>>,
+        builtin: std::sync::Arc<V103BuiltinSignatureBackend>,
+    ) -> Self {
+        Self {
+            callback: CallbackSignatureBackend::with_builtin(host, builtin),
+        }
+    }
+
+    #[cfg(not(test))]
+    fn new(builtin: std::sync::Arc<V103BuiltinSignatureBackend>) -> Self {
+        Self { builtin }
+    }
+}
+
+impl SignatureBackend for FfiSignatureBackend {
+    fn sign(
+        &self,
+        input: &SigningInput,
+        cancel: &core_runtime::protocol::CancellationToken,
+    ) -> Result<Signature, CoreError> {
+        #[cfg(test)]
+        {
+            self.callback.sign(input, cancel)
+        }
+        #[cfg(not(test))]
+        {
+            self.builtin.sign(input, cancel)
+        }
+    }
+}
+
+
 
 fn map_service_error(error: core_runtime::services::ServiceError) -> ApiError {
     ApiError::new(error.code(), error.message())
@@ -360,11 +410,11 @@ fn get_field_compat<'a>(
     None
 }
 
-struct FfiV103LegacySigner {
-    signer: V103Signer<CallbackSignatureBackend>,
+struct FfiV103LegacySigner<B: SignatureBackend> {
+    signer: V103Signer<B>,
 }
 
-impl core_playback::V103LegacySigner for FfiV103LegacySigner {
+impl<B: SignatureBackend> core_playback::V103LegacySigner for FfiV103LegacySigner<B> {
     fn sign_legacy_playback(
         &self,
         mut request: core_playback::PlaybackRequest,
@@ -460,7 +510,7 @@ impl Client {
             .get("include_path_token_url")
             .and_then(Value::as_bool)
             .unwrap_or(false);
-        self.maybe_require_host()?;
+        self.ensure_transport_available()?;
         let info = self
             .media_proxy
             .start(
@@ -501,7 +551,7 @@ impl Client {
             .get("include_path_token_url")
             .and_then(Value::as_bool)
             .unwrap_or(false);
-        self.maybe_require_host()?;
+        self.ensure_transport_available()?;
         let info = self
             .media_proxy
             .register_stream(
@@ -529,14 +579,50 @@ impl Client {
         )
     }
 
-    fn maybe_require_host(&self) -> ApiResult<Option<std::sync::Arc<CallbackHost>>> {
+    fn ensure_transport_available(&self) -> ApiResult<()> {
+        #[cfg(test)]
         if self.host.is_none() && self.transport.native_transport().is_none() {
             return Err(ApiError::new(
                 "capability_unavailable",
                 "Network operations require a configured host adapter or native transport.",
             ));
         }
+        Ok(())
+    }
+
+    #[cfg(test)]
+    fn maybe_require_host(&self) -> ApiResult<Option<std::sync::Arc<CallbackHost>>> {
+        self.ensure_transport_available()?;
         Ok(self.host.clone())
+    }
+
+    fn device_protocol(&self) -> ApiResult<V103DeviceProtocol<FfiRegistrationEncoder>> {
+        #[cfg(test)]
+        {
+            let host = self.maybe_require_host()?;
+            Ok(V103DeviceProtocol::with_default_origins(
+                CallbackRegistrationEncoder::new(host),
+            ))
+        }
+        #[cfg(not(test))]
+        {
+            Ok(V103DeviceProtocol::with_default_origins(
+                V103RegistrationEnvelopeEncoder,
+            ))
+        }
+    }
+
+    #[cfg(test)]
+    fn signature_backend(&self) -> FfiSignatureBackend {
+        FfiSignatureBackend::new(
+            self.host.clone(),
+            std::sync::Arc::clone(&self.builtin_signer),
+        )
+    }
+
+    #[cfg(not(test))]
+    fn signature_backend(&self) -> FfiSignatureBackend {
+        FfiSignatureBackend::new(std::sync::Arc::clone(&self.builtin_signer))
     }
 
     pub(super) fn profile_snapshot(&self) -> ApiResult<DeviceProfile> {
@@ -657,7 +743,7 @@ impl Client {
     }
 
     fn unsigned_request(&self, request: &HttpRequest) -> ApiResult<HttpResponse> {
-        self.maybe_require_host()?;
+        self.ensure_transport_available()?;
         self.runtime
             .execute(request, RedirectPolicy::Deny)
             .map_err(api_error_from_core)
@@ -668,18 +754,15 @@ impl Client {
         profile: &DeviceProfile,
         request: &HttpRequest,
     ) -> ApiResult<HttpResponse> {
-        self.maybe_require_host()?;
-        let family = V103Signer::<CallbackSignatureBackend>::family_for_request(
+        self.ensure_transport_available()?;
+        let family = V103Signer::<FfiSignatureBackend>::family_for_request(
             &request.method,
             &request.url,
         )
         .ok_or_else(|| {
             ApiError::new("signature_invalid", "No signing family matches this route.")
         })?;
-        let signer = V103Signer::new(CallbackSignatureBackend::with_builtin(
-            self.host.clone(),
-            std::sync::Arc::clone(&self.builtin_signer),
-        ));
+        let signer = V103Signer::new(self.signature_backend());
         self.runtime
             .execute_signed_request(&signer, request, profile, family)
             .map_err(api_error_from_core)
@@ -720,7 +803,7 @@ impl Client {
         force: bool,
         allow_heartbeat: bool,
     ) -> ApiResult<DeviceProfile> {
-        let host = self.maybe_require_host()?;
+        let device_protocol = self.device_protocol()?;
         let now_ms = Self::timestamp_ms()?;
         let now_ms_u = u64::try_from(now_ms)
             .map_err(|_| ApiError::new("clock_invalid", "The system clock is invalid."))?;
@@ -758,9 +841,6 @@ impl Client {
             return Ok(profile);
         }
 
-        let device_protocol = V103DeviceProtocol::with_default_origins(
-            CallbackRegistrationEncoder::new(host.clone()),
-        );
         let was_registered = !profile.device_id.is_empty() && !profile.install_id.is_empty();
 
         if !was_registered {
@@ -856,11 +936,9 @@ impl Client {
         &self,
         rejected: &DeviceProfile,
     ) -> ApiResult<DeviceProfile> {
-        let host = self.maybe_require_host()?;
         let candidate = super::new_anonymous_profile(rejected.device.clone())?;
         let registration_time = Self::timestamp_ms()?;
-        let device_protocol =
-            V103DeviceProtocol::with_default_origins(CallbackRegistrationEncoder::new(host));
+        let device_protocol = self.device_protocol()?;
         let mut register = |candidate: &DeviceProfile| -> Result<DeviceProfile, CoreError> {
             let request =
                 device_protocol.build_registration_request(candidate, registration_time)?;
@@ -1854,12 +1932,9 @@ impl Client {
                     ),
                 })?;
         let runtime_context = runtime_lease.context();
-        self.maybe_require_host()?;
+        self.ensure_transport_available()?;
         let round_tripper = std::sync::Arc::clone(&self.transport);
-        let signer = V103Signer::new(CallbackSignatureBackend::with_builtin(
-            self.host.clone(),
-            std::sync::Arc::clone(&self.builtin_signer),
-        ));
+        let signer = V103Signer::new(self.signature_backend());
         let resolved_config = self.runtime.resolved_config();
         let max_request_body_bytes = usize::try_from(resolved_config.max_request_body_bytes)
             .map_err(|_| {
@@ -1885,10 +1960,7 @@ impl Client {
                 )
             })?;
         let legacy_signer = FfiV103LegacySigner {
-            signer: V103Signer::new(CallbackSignatureBackend::with_builtin(
-                self.host.clone(),
-                std::sync::Arc::clone(&self.builtin_signer),
-            )),
+            signer: V103Signer::new(self.signature_backend()),
         };
         let protocol = V103PlaybackProtocol::default().with_legacy_signer(&legacy_signer);
         let budget_limit = u32::try_from(self.runtime.resolved_config().playback_request_budget)
@@ -2092,18 +2164,17 @@ impl Client {
         // synchronous same-client re-entry is rejected instead of mutating this profile.
         let _lifecycle = self.lock_lifecycle_transition()?;
         let original = self.profile_snapshot()?;
-        let host = self.maybe_require_host()?;
         self.cancel_active_playback();
         self.runtime.runtime().cancel_all();
         self.runtime.runtime().cancel_prefetch();
-        if let Some(host) = &host {
+        #[cfg(test)]
+        if let Some(host) = &self.host {
             host.cancel_all();
         }
         self.playback_identity_cache.invalidate();
 
         let mut candidate = super::new_anonymous_profile(original.device.clone())?;
-        let device_protocol =
-            V103DeviceProtocol::with_default_origins(CallbackRegistrationEncoder::new(host));
+        let device_protocol = self.device_protocol()?;
 
         let registration_time = Self::timestamp_ms()?;
         let registration_request = device_protocol
@@ -2243,7 +2314,7 @@ impl Client {
                 "Series IDs JSON must be an array of strings.",
             )
         })?;
-        let host = self.maybe_require_host()?;
+        let device_protocol = self.device_protocol()?;
         let profile = self.profile_snapshot()?;
         let timestamp = Self::request_clock()?.0;
         let protocol = V103CatalogProtocol::default();
@@ -2259,13 +2330,7 @@ impl Client {
         let plan = protocol
             .resolve_series_batch_plan(&series_ids, batch_request_budget)
             .map_err(api_error_from_core)?;
-        let device_protocol = V103DeviceProtocol::with_default_origins(
-            CallbackRegistrationEncoder::new(host.clone()),
-        );
-        let signer = V103Signer::new(CallbackSignatureBackend::with_builtin(
-            self.host.clone(),
-            std::sync::Arc::clone(&self.builtin_signer),
-        ));
+        let signer = V103Signer::new(self.signature_backend());
         let operation = self
             .runtime
             .begin_operation()
