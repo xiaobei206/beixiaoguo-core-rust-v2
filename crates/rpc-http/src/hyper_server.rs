@@ -1073,10 +1073,10 @@ mod write_timeout_tests {
     async fn stalled_socket_write_is_cancelled_at_the_configured_deadline() {
         let (writer, _reader) = duplex(16);
         let mut writer = WriteTimeoutIo::new(writer, Duration::from_millis(20));
-        let error = writer
-            .write_all(&vec![0u8; 1024])
-            .await
-            .expect_err("a reader that never drains the socket must time out");
-        assert_eq!(error.kind(), io::ErrorKind::TimedOut);
+        let result = writer.write_all(&vec![0u8; 1024]).await;
+        assert!(
+            matches!(result, Err(ref error) if error.kind() == io::ErrorKind::TimedOut),
+            "a reader that never drains the socket must time out; got {result:?}"
+        );
     }
 }
