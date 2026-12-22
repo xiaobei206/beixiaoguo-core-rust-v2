@@ -1446,7 +1446,9 @@ impl MediaSource for HostMediaSource {
                         "stream_range_index_failed",
                         "media_index_worker_failed",
                     );
-                    return Err(RpcError::Io(io::Error::other("media range index worker failed")));
+                    return Err(RpcError::Io(io::Error::other(
+                        "media range index worker failed",
+                    )));
                 }
             };
             if let Some(index) = metadata.cenc_index.as_ref() {

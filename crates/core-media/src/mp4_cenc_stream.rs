@@ -442,7 +442,9 @@ impl CencMp4Index {
                     return Err(MediaError::LimitExceeded("lazy fragment index cache bytes"));
                 }
 
-                state.cache_order.retain(|cached_index| *cached_index != index);
+                state
+                    .cache_order
+                    .retain(|cached_index| *cached_index != index);
                 while state.cache_order.len() >= MAX_LAZY_CACHE_FRAGMENTS
                     || state.cache_bytes.saturating_add(cache_bytes) > MAX_LAZY_CACHE_BYTES
                 {
@@ -462,14 +464,18 @@ impl CencMp4Index {
                 });
                 state.cache_order.push_back(index);
             } else {
-                state.cache_order.retain(|cached_index| *cached_index != index);
+                state
+                    .cache_order
+                    .retain(|cached_index| *cached_index != index);
                 state.cache_order.push_back(index);
             }
 
             let cached = state.fragments[index]
                 .cached
                 .as_ref()
-                .ok_or(MediaError::InvalidBox("lazy fragment cache entry is missing"))?
+                .ok_or(MediaError::InvalidBox(
+                    "lazy fragment cache entry is missing",
+                ))?
                 .clone();
             samples.extend(cached.samples);
             metadata_patches.extend(cached.metadata_patches);
@@ -3165,10 +3171,10 @@ mod tests {
         assert!(index.is_lazy());
         assert_eq!(index.encrypted_sample_count(), 0);
         assert!(
-            startup_bytes.load(Ordering::Relaxed) < plaintext.len() / 4,
+            startup_bytes.load(Ordering::Relaxed) < expected_plaintext.len() / 4,
             "lazy startup read {} bytes for a {}-byte media sample",
             startup_bytes.load(Ordering::Relaxed),
-            plaintext.len()
+            expected_plaintext.len()
         );
 
         let range_bytes = Arc::new(AtomicUsize::new(0));
@@ -3186,7 +3192,7 @@ mod tests {
         transform.transform_chunk(&mut actual)?;
         assert_eq!(actual, expected_plaintext);
         assert!(
-            range_bytes.load(Ordering::Relaxed) < plaintext.len() / 4,
+            range_bytes.load(Ordering::Relaxed) < expected_plaintext.len() / 4,
             "range indexing read {} bytes from the media source",
             range_bytes.load(Ordering::Relaxed)
         );
