@@ -596,6 +596,7 @@ async fn serve_media(
         Ok(Err(RpcError::Cancelled)) => return empty_response(StatusCode::SERVICE_UNAVAILABLE),
         _ => return error_response(StatusCode::BAD_GATEWAY, "media_unavailable", false, &[]),
     };
+    let final_content_type = safe_content_type(&media.content_type);
     let reader = media.reader;
     let reader = match tokio::task::spawn_blocking(move || {
         let mut reader = reader;
@@ -653,7 +654,7 @@ async fn serve_media(
     };
     response_with_body(
         status,
-        &content_type,
+        &final_content_type,
         content_length,
         &extra,
         StreamBody::new(guarded).boxed_unsync(),

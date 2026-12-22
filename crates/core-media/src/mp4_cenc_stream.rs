@@ -616,6 +616,11 @@ impl CencStreamTransform {
         if start_offset > index.file_length {
             return Err(MediaError::OutOfBounds);
         }
+        if index.is_lazy() {
+            return Err(MediaError::InvalidInput(
+                "lazy CENC index must be resolved via index_for_range before transforming",
+            ));
+        }
         if key.is_none() && (index.has_encrypted_samples() || index.has_protected_tracks()) {
             return Err(MediaError::InvalidInput(
                 "protected MP4 stream cannot be opened without its CENC key",
@@ -956,6 +961,12 @@ fn decrypt_sample_overlap(
 
 impl<R: Read + Seek> Read for CencMp4Reader<R> {
     fn read(&mut self, output: &mut [u8]) -> io::Result<usize> {
+        if self.index.is_lazy() {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "lazy CENC index must be resolved via index_for_range before reading",
+            ));
+        }
         if output.is_empty() || self.position >= self.index.file_length {
             return Ok(0);
         }
@@ -1893,6 +1904,16 @@ fn parse_sample_descriptions(
                 child_cursor = child_end;
             }
         }
+        if is_encrypted_entry && !has_sinf {
+            return Err(MediaError::InvalidBox(
+                "encrypted sample entry is missing sinf",
+            ));
+        }
+        if has_sinf && protection.is_none() {
+            return Err(MediaError::InvalidBox(
+                "clear-lead CENC sample entries are not supported",
+            ));
+        }
         // Do not normalize hvcC inside an encv/enca or sinf-bearing entry unless
         // tenc explicitly declares it protected and the CENC reader can own it.
         // A clear-lead entry (is_protected=0) may later be encrypted by seig.
@@ -2157,11 +2178,10 @@ fn parse_fragment<R: Read + Seek>(
                 "fragment has no sample description index",
             ));
         }
+        reject_sample_group_overrides(bytes, traf)?;
         let Some(protection) = track.protection_for(description_index)? else {
             continue;
         };
-
-        reject_sample_group_overrides(bytes, traf)?;
         let entries = resolve_cenc_sample_entries(
             source,
             bytes,
@@ -3503,6 +3523,85 @@ mod tests {
             file, original,
             "the keyless path must preserve original source bytes"
         );
+        Ok(())
+    }
+
+    #[test]
+    fn clear_lead_seig_fails_closed_even_when_a_key_is_available()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let (ciphertext, encryption) = encrypted_sample();
+        let mut file = fragmented_file(&ciphertext, &encryption);
+        let tenc_type = file
+            .windows(4)
+            .position(|window| window == b"tenc")
+            .expect("fixture tenc exists");
+        file[tenc_type + 10] = 0;
+        file[tenc_type + 11] = 0;
+
+        let mut sgpd_payload = b"seig".to_vec();
+        sgpd_payload.extend_from_slice(&1_u32.to_be_bytes());
+        sgpd_payload.extend_from_slice(&[0, 0, 1, 8]);
+        sgpd_payload.extend_from_slice(&[0x55; 16]);
+        let sgpd = full_box(b"sgpd", 0, &sgpd_payload);
+        let mut sbgp_payload = b"seig".to_vec();
+        sbgp_payload.extend_from_slice(&1_u32.to_be_bytes());
+        sbgp_payload.extend_from_slice(&1_u32.to_be_bytes());
+        sbgp_payload.extend_from_slice(&1_u32.to_be_bytes());
+        let sbgp = full_box(b"sbgp", 0, &sbgp_payload);
+        let mut sample_groups = sgpd;
+        sample_groups.extend_from_slice(&sbgp);
+
+        let moof_type = file
+            .windows(4)
+            .position(|window| window == b"moof")
+            .expect("fixture moof exists");
+        let moof_start = moof_type - 4;
+        let old_moof_size = u32::from_be_bytes(
+            file[moof_start..moof_type]
+                .try_into()
+                .expect("moof size"),
+        ) as usize;
+        let traf_type = file
+            .windows(4)
+            .position(|window| window == b"traf")
+            .expect("fixture traf exists");
+        let traf_start = traf_type - 4;
+        let old_traf_size = u32::from_be_bytes(
+            file[traf_start..traf_type]
+                .try_into()
+                .expect("traf size"),
+        ) as usize;
+        let insertion = traf_start + old_traf_size;
+        file.splice(insertion..insertion, sample_groups.iter().copied());
+        let new_traf_size = u32::try_from(old_traf_size + sample_groups.len())?;
+        file[traf_start..traf_start + 4].copy_from_slice(&new_traf_size.to_be_bytes());
+        let new_moof_size = u32::try_from(old_moof_size + sample_groups.len())?;
+        file[moof_start..moof_start + 4].copy_from_slice(&new_moof_size.to_be_bytes());
+
+        assert!(matches!(
+            CencMp4Index::build_lazy(Cursor::new(file)),
+            Err(crate::MediaError::InvalidBox(_))
+        ));
+        Ok(())
+    }
+
+    #[test]
+    fn public_cenc_read_apis_reject_unresolved_lazy_indexes()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let (ciphertext, encryption) = encrypted_sample();
+        let file = fragmented_file(&ciphertext, &encryption);
+        let index = Arc::new(CencMp4Index::build_lazy(Cursor::new(file.clone()))?);
+        assert!(index.is_lazy());
+        assert!(matches!(
+            CencStreamTransform::new(Arc::clone(&index), Some(&KEY), 0),
+            Err(crate::MediaError::InvalidInput(_))
+        ));
+        let mut reader = CencMp4Reader::from_index(Cursor::new(file), index, &KEY);
+        let mut output = [0_u8; 32];
+        let error = reader
+            .read(&mut output)
+            .expect_err("lazy index must not return bytes");
+        assert_eq!(error.kind(), std::io::ErrorKind::InvalidInput);
         Ok(())
     }
 

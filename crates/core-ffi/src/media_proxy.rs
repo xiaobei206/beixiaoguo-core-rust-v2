@@ -2069,11 +2069,6 @@ fn exchange_following_https_redirects(
         if cancellation.is_cancelled() || stream_cancel.is_cancelled() {
             return Err(RpcError::Cancelled);
         }
-        if single_header(&response.headers, "content-encoding")?
-            .is_some_and(|value| !value.trim().eq_ignore_ascii_case("identity"))
-        {
-            return Err(RpcError::InvalidRequest);
-        }
         if response.final_url != request.url {
             return Err(RpcError::InvalidRequest);
         }
@@ -2086,6 +2081,11 @@ fn exchange_following_https_redirects(
             current_url =
                 resolve_https_redirect(&current_url, location).ok_or(RpcError::InvalidRequest)?;
             continue;
+        }
+        if single_header(&response.headers, "content-encoding")?
+            .is_some_and(|value| !value.trim().eq_ignore_ascii_case("identity"))
+        {
+            return Err(RpcError::InvalidRequest);
         }
         if response.body.len() > max_body {
             return Err(RpcError::InvalidRequest);

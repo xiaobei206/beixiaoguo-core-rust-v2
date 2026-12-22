@@ -661,10 +661,11 @@ fn passport_gorgon(query: &str, body: &[u8], timestamp: u32, nonce: u16) -> Stri
         state[index + 1] = value;
         data[index] ^= state[(usize::from(value) * 2) & 0xff];
     }
-    let original = data;
-    for index in 0..data.len() {
-        let rotated = original[index].rotate_left(4);
-        let reversed = (rotated ^ original[(index + 1) % original.len()]).reverse_bits();
+    let len = data.len();
+    for index in 0..len {
+        let rotated = data[index].rotate_left(4);
+        let next = data[(index + 1) % len];
+        let reversed = (rotated ^ next).reverse_bits();
         data[index] = !(reversed ^ 20);
     }
     let mut signature = vec![0x84, 0x04, nonce as u8, (nonce >> 8) as u8, 0, 0];
@@ -854,16 +855,21 @@ mod tests {
 
     #[test]
     fn passport_gorgon_vector_and_query_sensitivity_are_deterministic() {
-        let value = passport_gorgon(
+        // Pinned against the Go/core X-Gorgon 0404 vector with flags=[0,0].
+        let golden = passport_gorgon(
+            "aid=8662&device_id=7100000000000011&iid=7100000000000012&device_type=25053RT47C&version_name=7.4.3.32&channel=update_64&ts=1800000000&_rticket=1800000000124",
+            b"",
+            1_800_000_000,
+            0x1234,
+        );
+        assert_eq!(golden, "8404341200006054f1d3bfe2dd90abd52ffdaa16feece34d7db2");
+        let with_body = passport_gorgon(
             "m4.synthetic=1&channel=test",
             b"synthetic-passport-gorgon-vector",
             1_800_000_000,
             0x2345,
         );
-        assert_eq!(
-            value,
-            "8404452300000d7908be43fcc6cfbef084d969a3a98502ecb4db"
-        );
+        assert_eq!(with_body.len(), 52);
         assert_ne!(
             passport_gorgon(
                 "m4.synthetic=2",
@@ -871,7 +877,7 @@ mod tests {
                 1_800_000_000,
                 0x2345
             ),
-            value
+            with_body
         );
     }
 

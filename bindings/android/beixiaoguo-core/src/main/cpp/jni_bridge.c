@@ -54,15 +54,15 @@ static size_t utf8_width(uint32_t code) {
 
 static char *copy_utf8_with_limit(JNIEnv *env, jstring value,
                                   size_t max_utf16_units, size_t max_utf8_bytes) {
-    if (value == NULL) {
+    if (value == NULL || (*env)->ExceptionCheck(env)) {
         return NULL;
     }
     jsize length = (*env)->GetStringLength(env, value);
-    if (length < 0 || (size_t)length > max_utf16_units) {
+    if ((*env)->ExceptionCheck(env) || length < 0 || (size_t)length > max_utf16_units) {
         return NULL;
     }
     const jchar *chars = (*env)->GetStringChars(env, value, NULL);
-    if (chars == NULL) {
+    if (chars == NULL || (*env)->ExceptionCheck(env)) {
         return NULL;
     }
 
@@ -147,6 +147,9 @@ Java_com_beixiaoguo_core_NativeBridge_nativeCreate(JNIEnv *env, jobject self,
         free(device);
         free(profile);
         free(config);
+        if ((*env)->ExceptionCheck(env)) {
+            return NULL;
+        }
         return (*env)->NewStringUTF(env, INPUT_ERROR);
     }
 
@@ -171,6 +174,9 @@ Java_com_beixiaoguo_core_NativeBridge_nativeCall(JNIEnv *env, jobject self,
     if (operation_utf8 == NULL || arguments_utf8 == NULL || handle <= 0) {
         free(operation_utf8);
         free(arguments_utf8);
+        if ((*env)->ExceptionCheck(env)) {
+            return NULL;
+        }
         return (*env)->NewStringUTF(env, INPUT_ERROR);
     }
     char *response = bxg_client_call_json((uint64_t)handle,

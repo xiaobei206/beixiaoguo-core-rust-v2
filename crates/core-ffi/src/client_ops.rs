@@ -2389,8 +2389,6 @@ fn playback_metadata(profile: &DeviceProfile) -> V103DeviceMetadata {
     let ttreq = profile.ttreq.trim();
     let guest_cookie = if ttreq.is_empty() {
         String::new()
-    } else if ttreq.contains('=') {
-        ttreq.to_owned()
     } else {
         format!(
             "passport_csrf_token=; passport_csrf_token_default=; store-region={}; store-region-src={}; install_id={}; ttreq={ttreq}",

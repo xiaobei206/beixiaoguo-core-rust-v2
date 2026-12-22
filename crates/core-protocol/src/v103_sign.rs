@@ -1523,7 +1523,7 @@ fn argus_header(
     bean.extend_from_slice(&pb_varint(9, 134_744_640));
     bean.extend_from_slice(&pb_bytes(10, &[0u8; 8]));
     bean.extend_from_slice(&pb_varint(11, 0));
-    bean.extend_from_slice(&pb_varint(12, u64::from(ts << 1)));
+    bean.extend_from_slice(&pb_varint(12, u64::from(ts) << 1));
     bean.extend_from_slice(&pb_bytes(13, &body_hash[..6]));
     bean.extend_from_slice(&pb_bytes(14, &query_hash[..6]));
     bean.extend_from_slice(&pb_bytes(15, &counters));

@@ -3264,7 +3264,37 @@ mod short_rank_limit_tests {
             31
         );
         Ok(())
+    } 
+    #[test]
+    fn short_rank_accepts_twenty_actors_with_two_subtitles_each()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let mut body: serde_json::Value = serde_json::from_slice(include_bytes!(
+            "../../../../fixtures/m3/short_rank_actor_response.json"
+        ))?;
+        let actor = body
+            .pointer("/data/cell_view/cell_data/0/ugc_user_data/0")
+            .cloned()
+            .ok_or_else(|| std::io::Error::other("actor fixture is missing"))?;
+        let mut actors = Vec::with_capacity(20);
+        for index in 0..20 {
+            let mut item = actor.clone();
+            item["user_info"]["base_info"]["actor_id_str"] =
+                json!(format!("71000000000014{index:02}"));
+            item["user_info"]["base_info"]["user_id"] =
+                json!(format!("71000000000013{index:02}"));
+            item["user_info"]["base_info"]["user_name"] =
+                json!(format!("Synthetic Actor {index}"));
+            actors.push(item);
+        }
+        body["data"]["cell_view"]["cell_data"][0]["ugc_user_data"] =
+            serde_json::Value::Array(actors);
+
+        let response = V103CatalogProtocol::default()
+            .parse_short_rank_response(200, &serde_json::to_vec(&body)?)?;
+        assert_eq!(response.items.len(), 20);
+        Ok(())
     }
+
 }
 
 #[cfg(test)]

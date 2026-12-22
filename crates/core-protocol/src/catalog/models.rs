@@ -61,6 +61,7 @@ const SHORT_RANK_CURSOR_LIMIT: usize = 4096;
 const SHORT_RANK_ITEM_LIMIT: usize = 20;
 const SHORT_RANK_SELECTOR_LIMIT: usize = 20;
 const SHORT_RANK_TOTAL_BOARD_LIMIT: usize = 128;
+const SHORT_RANK_TOTAL_DETAIL_LIMIT: usize = SHORT_RANK_ITEM_LIMIT * SHORT_RANK_ITEM_LIMIT;
 const SHORT_RANK_TEXT_LIMIT: usize = 256;
 
 #[derive(Clone, Debug, Default, Eq, PartialEq)]

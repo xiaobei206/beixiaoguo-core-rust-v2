@@ -143,14 +143,9 @@ pub fn parse_sinf(bytes: &[u8], limits: &MediaLimits) -> Result<CencProtectionIn
                 None
             }
             0 => {
-                if tenc_payload.len() < 25 {
-                    return Err(MediaError::InvalidBox("missing tenc constant IV size"));
-                }
-                let size = usize::from(tenc_payload[24]);
-                if !matches!(size, 8 | 16) || tenc_payload.len() != 25 + size {
-                    return Err(MediaError::InvalidBox("invalid tenc constant IV"));
-                }
-                Some(tenc_payload[25..].to_vec())
+                return Err(MediaError::InvalidBox(
+                    "cenc constant IV is not supported",
+                ));
             }
             _ => return Err(MediaError::InvalidBox("invalid default IV size")),
         }
@@ -679,6 +674,28 @@ mod tests {
         ));
         assert!(matches!(
             parse_sinf(&protected_sinf(b"cens", 8), &MediaLimits::default()),
+            Err(MediaError::InvalidBox(_))
+        ));
+    }
+
+    #[test]
+    fn rejects_constant_iv_in_cenc_tenc() {
+        let frma = box_bytes(b"frma", b"avc1");
+        let mut schm_payload = vec![0, 0, 0, 0];
+        schm_payload.extend_from_slice(b"cenc");
+        schm_payload.extend_from_slice(&0x0001_0000_u32.to_be_bytes());
+        let schm = box_bytes(b"schm", &schm_payload);
+        let mut tenc_payload = vec![1, 0, 0, 0, 0, 0, 1, 0];
+        tenc_payload.extend_from_slice(&[0x22; 16]);
+        tenc_payload.push(16);
+        tenc_payload.extend_from_slice(&[0x33; 16]);
+        let tenc = box_bytes(b"tenc", &tenc_payload);
+        let schi = box_bytes(b"schi", &tenc);
+        let mut sinf_payload = frma;
+        sinf_payload.extend_from_slice(&schm);
+        sinf_payload.extend_from_slice(&schi);
+        assert!(matches!(
+            parse_sinf(&box_bytes(b"sinf", &sinf_payload), &MediaLimits::default()),
             Err(MediaError::InvalidBox(_))
         ));
     }

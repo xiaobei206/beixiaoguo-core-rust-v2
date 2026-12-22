@@ -387,7 +387,7 @@ impl V103CatalogProtocol {
                     "catalog.short_rank.actor_details",
                 )?;
                 raw_details = raw_details.saturating_add(details.len());
-                if raw_details > SHORT_RANK_ITEM_LIMIT {
+                if raw_details > SHORT_RANK_TOTAL_DETAIL_LIMIT {
                     return Err(protocol("catalog.short_rank.detail_limit"));
                 }
             }
