@@ -3534,7 +3534,7 @@ mod tests {
         let tenc_type = file
             .windows(4)
             .position(|window| window == b"tenc")
-            .expect("fixture tenc exists");
+            .ok_or("fixture tenc exists")?;
         file[tenc_type + 10] = 0;
         file[tenc_type + 11] = 0;
 
@@ -3554,17 +3554,17 @@ mod tests {
         let moof_type = file
             .windows(4)
             .position(|window| window == b"moof")
-            .expect("fixture moof exists");
+            .ok_or("fixture moof exists")?;
         let moof_start = moof_type - 4;
         let old_moof_size =
-            u32::from_be_bytes(file[moof_start..moof_type].try_into().expect("moof size")) as usize;
+            u32::from_be_bytes(file[moof_start..moof_type].try_into()?) as usize;
         let traf_type = file
             .windows(4)
             .position(|window| window == b"traf")
-            .expect("fixture traf exists");
+            .ok_or("fixture traf exists")?;
         let traf_start = traf_type - 4;
         let old_traf_size =
-            u32::from_be_bytes(file[traf_start..traf_type].try_into().expect("traf size")) as usize;
+            u32::from_be_bytes(file[traf_start..traf_type].try_into()?) as usize;
         let insertion = traf_start + old_traf_size;
         file.splice(insertion..insertion, sample_groups.iter().copied());
         let new_traf_size = u32::try_from(old_traf_size + sample_groups.len())?;
@@ -3594,7 +3594,8 @@ mod tests {
         let mut output = [0_u8; 32];
         let error = reader
             .read(&mut output)
-            .expect_err("lazy index must not return bytes");
+            .err()
+            .ok_or("lazy index must not return bytes")?;
         assert_eq!(error.kind(), std::io::ErrorKind::InvalidInput);
         Ok(())
     }
