@@ -478,12 +478,11 @@ impl CencMp4Index {
         if has_protected_tracks {
             for &pssh_offset in &state.top_level_pssh_offsets {
                 let patch_offset = pssh_offset.checked_add(4).ok_or(MediaError::OutOfBounds)?;
-                if !metadata_patches.iter().any(|patch| patch.offset == patch_offset) {
-                    push_absolute_box_type_patch(
-                        &mut metadata_patches,
-                        pssh_offset,
-                        *b"free",
-                    )?;
+                if !metadata_patches
+                    .iter()
+                    .any(|patch| patch.offset == patch_offset)
+                {
+                    push_absolute_box_type_patch(&mut metadata_patches, pssh_offset, *b"free")?;
                 }
             }
         }
@@ -1120,10 +1119,7 @@ fn fragment_overlaps_range(
             .any(|media_range| ranges_overlap(media_range.start, media_range.end, range))
 }
 
-fn estimate_fragment_index_bytes(
-    samples: &[EncryptedSample],
-    patches: &[MetadataPatch],
-) -> usize {
+fn estimate_fragment_index_bytes(samples: &[EncryptedSample], patches: &[MetadataPatch]) -> usize {
     let sample_bytes = samples.iter().fold(0usize, |total, sample| {
         total
             .saturating_add(std::mem::size_of::<EncryptedSample>())
@@ -1199,8 +1195,7 @@ fn scan_lazy_top_level_metadata<R: Read + Seek>(
         cursor = box_end;
     }
 
-    let (moov_offset, moov_bytes) =
-        moov.ok_or(MediaError::InvalidBox("missing moov box"))?;
+    let (moov_offset, moov_bytes) = moov.ok_or(MediaError::InvalidBox("missing moov box"))?;
     Ok((
         TopLevelMetadata {
             moov_offset,
@@ -3152,14 +3147,15 @@ mod tests {
     #[test]
     fn lazy_fmp4_index_reads_fragment_payload_only_when_range_requires_it()
     -> Result<(), Box<dyn std::error::Error>> {
-        let mut plaintext = vec![0x5a; 2 * 1024 * 1024];
+        let mut ciphertext = vec![0x5a; 2 * 1024 * 1024];
+        let expected_plaintext = ciphertext.clone();
         let encryption = SampleEncryptionEntry {
             iv: IV.to_vec(),
             subsamples: Vec::new(),
         };
-        CencCipher::new(&KEY, &IV)?.apply_at_iso23001_7(0, &mut plaintext)?;
-        let file = fragmented_file(&plaintext, &encryption);
-        let sample_offset = file.len() - plaintext.len();
+        CencCipher::new(&KEY, &IV)?.apply_at_iso23001_7(0, &mut ciphertext)?;
+        let file = fragmented_file(&ciphertext, &encryption);
+        let sample_offset = file.len() - ciphertext.len();
 
         let startup_bytes = Arc::new(AtomicUsize::new(0));
         let index = CencMp4Index::build_lazy(CountingReader {
@@ -3180,20 +3176,15 @@ mod tests {
             inner: Cursor::new(file.clone()),
             read_bytes: Arc::clone(&range_bytes),
         };
-        let snapshot = index.index_for_range(
-            &mut source,
-            sample_offset as u64..file.len() as u64,
-        )?;
+        let snapshot =
+            index.index_for_range(&mut source, sample_offset as u64..file.len() as u64)?;
         assert!(!snapshot.is_lazy());
         assert_eq!(snapshot.encrypted_sample_count(), 1);
-        let mut transform = CencStreamTransform::new(
-            Arc::new(snapshot),
-            Some(&KEY),
-            sample_offset as u64,
-        )?;
+        let mut transform =
+            CencStreamTransform::new(Arc::new(snapshot), Some(&KEY), sample_offset as u64)?;
         let mut actual = file[sample_offset..].to_vec();
         transform.transform_chunk(&mut actual)?;
-        assert_eq!(actual, plaintext);
+        assert_eq!(actual, expected_plaintext);
         assert!(
             range_bytes.load(Ordering::Relaxed) < plaintext.len() / 4,
             "range indexing read {} bytes from the media source",
