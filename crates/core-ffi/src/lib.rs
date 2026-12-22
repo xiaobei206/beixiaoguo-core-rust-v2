@@ -28,9 +28,10 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 #[cfg(test)]
-use crate::host::{BxgHostCallbacks, CallbackHost, CallbackRoundTripper};
+use crate::host::{CallbackHost, CallbackRoundTripper};
+use core_runtime::native_http::NativeHttpConfig;
 #[cfg(not(test))]
-use core_runtime::native_http::{NativeHttpConfig, NativeHttpTransport};
+use core_runtime::native_http::NativeHttpTransport;
 
 #[cfg(test)]
 pub(crate) type ClientTransport = CallbackRoundTripper;

@@ -22,8 +22,10 @@ use core_runtime::protocol::danmaku::DanmakuOptions;
 use core_runtime::protocol::{
     DeviceProtocol, HttpRequest, HttpResponse, RedirectPolicy, Signature, SignatureBackend,
     SigningInput, V103BuiltinSignatureBackend, V103CatalogProtocol, V103DeviceProtocol,
-    V103RegistrationEnvelopeEncoder, V103Signer,
+    V103Signer,
 };
+#[cfg(not(test))]
+use core_runtime::protocol::V103RegistrationEnvelopeEncoder;
 use core_runtime::{
     DeviceLifecycleAction, RuntimeError, SeriesBatchDeviceLifecycleHost,
     merge_allowlisted_guest_cookies,
