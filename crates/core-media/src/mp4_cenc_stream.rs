@@ -221,7 +221,27 @@ impl CencMp4Index {
             .values()
             .any(|track| track.protection.is_some() || track.has_encrypted_entry);
 
-        // Preserve the old, fully validated index for classic MP4, hybrid files,
+        // Progressive protected MP4 already has a complete sample table from the
+        // metadata parse above. Reuse it rather than downloading/parsing a large moov twice.
+        if !moof_before_moov && !has_mvex && has_protected_tracks && !parsed.samples.is_empty() {
+            let mut samples = parsed.samples;
+            samples.sort_by_key(|sample| sample.offset);
+            let mut metadata_patches = parsed.metadata_patches;
+            for &pssh_offset in &metadata.top_level_pssh_offsets {
+                push_absolute_box_type_patch(&mut metadata_patches, pssh_offset, *b"free")?;
+            }
+            validate_sample_ranges(&samples, &metadata.media_ranges, file_length)?;
+            validate_metadata_patches(&mut metadata_patches, file_length)?;
+            return Ok(Self {
+                file_length,
+                samples,
+                metadata_patches,
+                has_protected_tracks,
+                lazy_fragments: None,
+            });
+        }
+
+        // Preserve the old, fully validated index for classic MP4,
         // and init segments without a following media fragment.
         if moof_before_moov
             || !has_mvex
@@ -388,7 +408,12 @@ impl CencMp4Index {
             Ok(guard) => guard,
             Err(poisoned) => poisoned.into_inner(),
         };
-        scan_lazy_fragment_headers(source, &mut state, self.file_length, &range)?;
+        {
+            // Header scanning is sequential. A bounded read-ahead window avoids one
+            // upstream HTTP Range request per small top-level box header.
+            let mut buffered_source = BufReader::with_capacity(RANGE_CHUNK_BYTES, &mut *source);
+            scan_lazy_fragment_headers(&mut buffered_source, &mut state, self.file_length, &range)?;
+        }
 
         let selected: Vec<usize> = state
             .fragments
@@ -477,6 +502,13 @@ impl CencMp4Index {
                     "lazy fragment cache entry is missing",
                 ))?
                 .clone();
+            if samples
+                .len()
+                .checked_add(cached.samples.len())
+                .is_none_or(|total| total > MAX_SAMPLE_COUNT)
+            {
+                return Err(MediaError::LimitExceeded("encrypted sample count"));
+            }
             samples.extend(cached.samples);
             metadata_patches.extend(cached.metadata_patches);
         }

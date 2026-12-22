@@ -1,6 +1,6 @@
 # Cross-platform service capabilities
 
-This layer is MIT-licensed, provider-neutral Core policy. It does not import or link any GPL implementation, and it does not claim to be an official Red Fruit SDK.
+This workspace is licensed under GPL-3.0-only. These provider-neutral Core policies do not claim to be an official Red Fruit SDK.
 
 ## Input and resource bounds
 

@@ -897,7 +897,12 @@ impl Client {
             let request = device_protocol
                 .build_heartbeat_request(&profile, attempt_time)
                 .map_err(api_error_from_core)?;
-            if let Ok(response) = self.unsigned_request(&request) {
+            let response = match self.unsigned_request(&request) {
+                Ok(response) => Some(response),
+                Err(error) if error.code == "canceled" => return Err(error),
+                Err(_) => None,
+            };
+            if let Some(response) = response {
                 if (200..300).contains(&response.status)
                     && !core_runtime::protocol::is_v103_device_rejection(
                         response.status,
@@ -1945,6 +1950,7 @@ impl Client {
                 ApiError::new("invalid_argument", "Playback concurrency limit is invalid.")
             })?;
         let transport = V103PlaybackTransport::new(round_tripper, signer)
+            .with_shared_active_requests(std::sync::Arc::clone(&self.playback_active_requests))
             .with_config(V103TransportConfig {
                 request_timeout_ms: self.timeout_ms.load(Ordering::Acquire),
                 max_request_body_bytes,
@@ -2210,32 +2216,7 @@ impl Client {
             .map_err(api_error_from_core)?;
         candidate.validate().map_err(api_error_from_core)?;
 
-        let heartbeat_attempt = Self::timestamp_ms()?;
-        candidate.last_device_heartbeat_attempt_at = heartbeat_attempt;
-        if let Ok(heartbeat_request) =
-            device_protocol.build_heartbeat_request(&candidate, heartbeat_attempt)
-        {
-            if let Ok(heartbeat_response) = self.unsigned_request(&heartbeat_request) {
-                if (200..300).contains(&heartbeat_response.status) {
-                    if let Ok(heartbeat) =
-                        device_protocol.parse_registration_response(&heartbeat_response)
-                    {
-                        if heartbeat.device_id == candidate.device_id
-                            && heartbeat.install_id == candidate.install_id
-                        {
-                            if !heartbeat.klink_egdi.is_empty() {
-                                candidate.klink_egdi = heartbeat.klink_egdi;
-                            }
-                            candidate.last_device_heartbeat_at = heartbeat_attempt;
-                            let _ = merge_allowlisted_guest_cookies(
-                                &mut candidate,
-                                &heartbeat_response.headers,
-                            );
-                        }
-                    }
-                }
-            }
-        }
+        // A fresh registration is already active; do not immediately heartbeat it.
         candidate.validate().map_err(api_error_from_core)?;
 
         let now_ms = Self::timestamp_ms()?;
@@ -2399,7 +2380,7 @@ impl V103PlaybackProfile for FfiPlaybackProfile {
         profile.klink_egdi = self.metadata.egdi.clone();
         profile.store_region = self.metadata.store_region.clone();
         profile.store_region_src = self.metadata.store_region_src.clone();
-        profile.ttreq = self.metadata.guest_cookie.clone();
+        // Keep ttreq as the raw profile token; guest_cookie is a full Cookie header.
         profile
     }
 }

@@ -159,7 +159,23 @@ public final class BeixiaoguoClient {
         guard let argumentsJSON = String(data: argumentsData, encoding: .utf8) else {
             throw BeixiaoguoCoreError(code: "serialization_error", message: "Operation arguments could not be encoded.")
         }
+        return try callEncoded(operation, argumentsJSON: argumentsJSON)
+    }
 
+    private func callRaw(_ operation: String, argumentsJSON: String) throws -> String {
+        guard let argumentsData = argumentsJSON.data(using: .utf8),
+              let parsed = try? JSONSerialization.jsonObject(with: argumentsData),
+              parsed is [String: Any] else {
+            throw BeixiaoguoCoreError(
+                code: "invalid_argument",
+                message: "Operation arguments must be a valid JSON object."
+            )
+        }
+        // Preserve the original JSON representation, including large integer literals.
+        return try callEncoded(operation, argumentsJSON: argumentsJSON)
+    }
+
+    private func callEncoded(_ operation: String, argumentsJSON: String) throws -> String {
         condition.lock()
         guard handle != 0 && !closing else {
             condition.unlock()
@@ -178,18 +194,6 @@ public final class BeixiaoguoClient {
 
         let raw = try bridge.call(handle: activeHandle, operation: operation, argumentsJSON: argumentsJSON)
         return try Self.unwrapEnvelope(raw)
-    }
-
-    private func callRaw(_ operation: String, argumentsJSON: String) throws -> String {
-        guard let argumentsData = argumentsJSON.data(using: .utf8),
-              let parsed = try? JSONSerialization.jsonObject(with: argumentsData),
-              let arguments = parsed as? [String: Any] else {
-            throw BeixiaoguoCoreError(
-                code: "invalid_argument",
-                message: "Operation arguments must be a valid JSON object."
-            )
-        }
-        return try call(operation, arguments)
     }
 
     public func planDualSourceSearch(requestJSON: String) throws -> String {
@@ -269,14 +273,14 @@ public final class BeixiaoguoClient {
         try call("ResolvePlayback", ["episodeID": episodeID, "optionsJSON": optionsJSON])
     }
     /// Starts a loopback-only proxy. Keep its X-BXG-Capability header native-only.
-    public func startMediaProxy(url: String) throws -> String {
-        try call("StartMediaProxy", ["url": url])
+    public func startMediaProxy(url: String, includePathTokenURL: Bool = false) throws -> String {
+        try call("StartMediaProxy", ["url": url, "include_path_token_url": includePathTokenURL])
     }
     public func stopMediaProxy() throws -> String { try call("StopMediaProxy") }
     public func mediaProxyStatus() throws -> String { try call("GetMediaProxyStatus") }
     /// Registers a concurrent stream on the resident loopback proxy. Keep X-BXG-Capability native-only.
-    public func registerMediaProxyStream(url: String) throws -> String {
-        try call("RegisterMediaProxyStream", ["url": url])
+    public func registerMediaProxyStream(url: String, includePathTokenURL: Bool = false) throws -> String {
+        try call("RegisterMediaProxyStream", ["url": url, "include_path_token_url": includePathTokenURL])
     }
     public func unregisterMediaProxyStream(streamID: String) throws -> String {
         try call("UnregisterMediaProxyStream", ["stream_id": streamID])

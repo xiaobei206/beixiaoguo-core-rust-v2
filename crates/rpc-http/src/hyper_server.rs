@@ -7,11 +7,13 @@
 
 use std::collections::HashMap;
 use std::convert::Infallible;
+use std::future::Future;
 use std::io::{self, Read, Seek, SeekFrom};
 use std::net::SocketAddr;
 use std::pin::Pin;
 use std::sync::Arc;
 use std::task::{Context, Poll};
+use std::time::Duration;
 
 use bytes::Bytes;
 use core_runtime::{
@@ -26,6 +28,7 @@ use hyper::server::conn::http1;
 use hyper::service::service_fn;
 use hyper_util::rt::{TokioIo, TokioTimer};
 use serde_json::{Value, json};
+use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use tokio::sync::Semaphore;
 use tokio::task::JoinSet;
 
@@ -37,6 +40,121 @@ use super::{
 
 type ResponseBody = UnsyncBoxBody<Bytes, io::Error>;
 const MAX_HYPER_CONNECTIONS: usize = 64;
+
+/// An I/O adapter that fails a connection when an individual socket write stalls.
+struct WriteTimeoutIo<T> {
+    inner: T,
+    timeout: Duration,
+    pending_write_deadline: Option<tokio::time::Instant>,
+    timer: Pin<Box<tokio::time::Sleep>>,
+}
+
+impl<T> WriteTimeoutIo<T> {
+    fn new(inner: T, timeout: Duration) -> Self {
+        Self {
+            inner,
+            timeout,
+            pending_write_deadline: None,
+            timer: Box::pin(tokio::time::sleep(timeout)),
+        }
+    }
+
+    fn begin_write(&mut self) {
+        if self.pending_write_deadline.is_none() {
+            let deadline = tokio::time::Instant::now() + self.timeout;
+            self.timer.as_mut().reset(deadline);
+            self.pending_write_deadline = Some(deadline);
+        }
+    }
+
+    fn end_write(&mut self) {
+        self.pending_write_deadline = None;
+    }
+
+    fn poll_write_timer(&mut self, cx: &mut Context<'_>) -> bool {
+        self.timer.as_mut().poll(cx).is_ready()
+    }
+}
+
+impl<T: AsyncRead + AsyncWrite + Unpin> AsyncRead for WriteTimeoutIo<T> {
+    fn poll_read(
+        self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        buffer: &mut ReadBuf<'_>,
+    ) -> Poll<io::Result<()>> {
+        let this = self.get_mut();
+        Pin::new(&mut this.inner).poll_read(cx, buffer)
+    }
+}
+
+impl<T: AsyncRead + AsyncWrite + Unpin> AsyncWrite for WriteTimeoutIo<T> {
+    fn poll_write(
+        self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        buffer: &[u8],
+    ) -> Poll<io::Result<usize>> {
+        let this = self.get_mut();
+        this.begin_write();
+        match Pin::new(&mut this.inner).poll_write(cx, buffer) {
+            Poll::Ready(result) => {
+                this.end_write();
+                Poll::Ready(result)
+            }
+            Poll::Pending if this.poll_write_timer(cx) => {
+                this.end_write();
+                Poll::Ready(Err(io::Error::new(
+                    io::ErrorKind::TimedOut,
+                    "media response write timed out",
+                )))
+            }
+            Poll::Pending => Poll::Pending,
+        }
+    }
+
+    fn poll_flush(
+        self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+    ) -> Poll<io::Result<()>> {
+        let this = self.get_mut();
+        this.begin_write();
+        match Pin::new(&mut this.inner).poll_flush(cx) {
+            Poll::Ready(result) => {
+                this.end_write();
+                Poll::Ready(result)
+            }
+            Poll::Pending if this.poll_write_timer(cx) => {
+                this.end_write();
+                Poll::Ready(Err(io::Error::new(
+                    io::ErrorKind::TimedOut,
+                    "media response flush timed out",
+                )))
+            }
+            Poll::Pending => Poll::Pending,
+        }
+    }
+
+    fn poll_shutdown(
+        self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+    ) -> Poll<io::Result<()>> {
+        let this = self.get_mut();
+        this.begin_write();
+        match Pin::new(&mut this.inner).poll_shutdown(cx) {
+            Poll::Ready(result) => {
+                this.end_write();
+                Poll::Ready(result)
+            }
+            Poll::Pending if this.poll_write_timer(cx) => {
+                this.end_write();
+                Poll::Ready(Err(io::Error::new(
+                    io::ErrorKind::TimedOut,
+                    "media response shutdown timed out",
+                )))
+            }
+            Poll::Pending => Poll::Pending,
+        }
+    }
+}
 
 /// Dropping a response body promptly cancels its operation and releases its lease.
 struct CancelOnDropStream {
@@ -102,6 +220,8 @@ impl RpcServer {
                             let connection_runtime = runtime.clone();
                             let connection_options = options.clone();
                             let header_read_timeout = connection_options.read_timeout;
+                            let max_header_bytes = connection_options.max_header_bytes;
+                            let connection_write_timeout = connection_options.write_timeout;
                             connections.spawn(async move {
                                 let _connection_permit = connection_permit;
                                 let service = service_fn(move |request| {
@@ -136,8 +256,15 @@ impl RpcServer {
                                 let _ = http1::Builder::new()
                                     .timer(TokioTimer::new())
                                     .keep_alive(true)
+                                    .max_buf_size(max_header_bytes.max(8 * 1024))
                                     .header_read_timeout(header_read_timeout)
-                                    .serve_connection(TokioIo::new(socket), service)
+                                    .serve_connection(
+                                        TokioIo::new(WriteTimeoutIo::new(
+                                            socket,
+                                            connection_write_timeout,
+                                        )),
+                                        service,
+                                    )
                                     .await;
                             });
                         }
@@ -940,5 +1067,23 @@ mod tests {
         assert!(context.is_cancelled());
         assert_eq!(runtime.active_operations(), 0);
         assert!(runtime.begin_operation().is_ok());
+    }
+}
+
+
+#[cfg(test)]
+mod write_timeout_tests {
+    use super::*;
+    use tokio::io::{duplex, AsyncWriteExt};
+
+    #[tokio::test]
+    async fn stalled_socket_write_is_cancelled_at_the_configured_deadline() {
+        let (writer, _reader) = duplex(16);
+        let mut writer = WriteTimeoutIo::new(writer, Duration::from_millis(20));
+        let error = writer
+            .write_all(&vec![0u8; 1024])
+            .await
+            .expect_err("a reader that never drains the socket must time out");
+        assert_eq!(error.kind(), io::ErrorKind::TimedOut);
     }
 }

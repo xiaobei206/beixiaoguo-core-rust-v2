@@ -181,11 +181,15 @@ class BeixiaoguoClient internal constructor(
         call("ResolvePlayback", "episodeID" to episodeID, "optionsJSON" to optionsJSON)
 
     /** Starts an opt-in loopback proxy. Keep its X-BXG-Capability header native-only. */
-    fun startMediaProxy(url: String): String = call("StartMediaProxy", "url" to url)
+    @JvmOverloads
+    fun startMediaProxy(url: String, includePathTokenURL: Boolean = false): String =
+        call("StartMediaProxy", "url" to url, "include_path_token_url" to includePathTokenURL)
     fun stopMediaProxy(): String = call("StopMediaProxy")
     fun mediaProxyStatus(): String = call("GetMediaProxyStatus")
     /** Registers a concurrent stream on the resident loopback proxy. Keep X-BXG-Capability native-only. */
-    fun registerMediaProxyStream(url: String): String = call("RegisterMediaProxyStream", "url" to url)
+    @JvmOverloads
+    fun registerMediaProxyStream(url: String, includePathTokenURL: Boolean = false): String =
+        call("RegisterMediaProxyStream", "url" to url, "include_path_token_url" to includePathTokenURL)
     fun unregisterMediaProxyStream(streamID: String): String = call("UnregisterMediaProxyStream", "stream_id" to streamID)
     fun resetProfile(): String = call("ResetProfile")
     fun replaceDeviceProfile(): String = call("ReplaceDeviceProfile")

@@ -2121,22 +2121,21 @@ fn sign_request_v3(
         None => draw_entropy(now_millis)?,
     };
     let body_md5 = body.map(md5_raw).unwrap_or([0u8; 16]);
-    let khronos = (now_millis / 1000) as u32;
-
     let mut selected = None;
     for offset in 0..128u64 {
         let ticket = (now_millis as u64).wrapping_add(offset);
+        let khronos = (ticket / 1000) as u32;
         let mut with_ticket = pairs.to_vec();
         set_v3_query_param(&mut with_ticket, "ts", khronos.to_string());
         set_v3_query_param(&mut with_ticket, "_rticket", ticket.to_string());
         let candidate = encode_v3_query(&with_ticket);
         let sum = sm3_sum(candidate.as_bytes());
         if branch_of(&sum, &body_md5, &khronos.to_le_bytes()) == 0 {
-            selected = Some((candidate, ticket));
+            selected = Some((candidate, ticket, khronos));
             break;
         }
     }
-    let Some((query, ticket)) = selected else {
+    let Some((query, ticket, khronos)) = selected else {
         return Err(CoreError::new(
             ErrorCode::SignatureInvalid,
             "signer.v3.branch",
@@ -2235,7 +2234,6 @@ fn sign_playback_v5(
             "signer.v5.timestamp",
         ));
     }
-    let ts = (now_millis / 1000) as u32;
     let body_md5 = body.map(md5_raw).unwrap_or([0u8; 16]);
 
     let mut with_ticket = pairs.to_vec();
@@ -2248,9 +2246,11 @@ fn sign_playback_v5(
     };
 
     for offset in 0..1024i64 {
-        with_ticket[slot].1 = now_millis.wrapping_add(offset).to_string();
+        let ticket = now_millis.wrapping_add(offset);
+        with_ticket[slot].1 = ticket.to_string();
         let query = encode_query(&with_ticket);
         let query_hash = sm3_sum(query.as_bytes());
+        let ts = (ticket / 1000) as u32;
         let iv = get_iv(
             get_iv(get_iv(0x2023_0928, &query_hash), &body_md5),
             &ts.to_le_bytes(),
@@ -2289,6 +2289,7 @@ fn sign_playback_v5(
 
         let mut headers = BTreeMap::new();
         headers.insert("x-khronos".to_owned(), ts.to_string());
+        headers.insert("x-ss-req-ticket".to_owned(), ticket.to_string());
         headers.insert(
             "x-gorgon".to_owned(),
             x_gorgon_with_flags(&query, body, ts, ent.gorgon_random, [0, 0], 0x040a_0300),
@@ -2708,6 +2709,82 @@ mod tests {
             argus_nonce: 0x1020_3040,
             ladon_nonce: 0x5060_7080,
         }
+    }
+
+    #[test]
+    fn mobile_sign_v3_keeps_timestamp_fields_aligned_across_second_boundary() {
+        let now = 1_800_000_000_999i64;
+        let base_pairs = vec![
+            ("aid".to_owned(), "1233".to_owned()),
+            ("device_id".to_owned(), "12345".to_owned()),
+            ("iid".to_owned(), "67890".to_owned()),
+        ];
+        let mut observed_crossing = false;
+        for salt in 0..32 {
+            let mut pairs = base_pairs.clone();
+            pairs.push(("test_salt".to_owned(), salt.to_string()));
+            let (query, headers) = sign_request_v3(
+                "https://example.test/aweme/v1/feed/",
+                &pairs,
+                now,
+                "12345",
+                "99.9.9",
+                None,
+                Some(test_v3_entropy()),
+            ).expect("v3 signature should be generated");
+            let ticket = query_value(&query, "_rticket").parse::<u64>().expect("ticket");
+            let query_ts = query_value(&query, "ts").parse::<u64>().expect("ts");
+            assert_eq!(query_ts, ticket / 1000);
+            assert_eq!(
+                headers.get("x-khronos").and_then(|value| value.parse::<u64>().ok()),
+                Some(ticket / 1000)
+            );
+            assert_eq!(
+                headers.get("x-ss-req-ticket").and_then(|value| value.parse::<u64>().ok()),
+                Some(ticket)
+            );
+            if ticket / 1000 > (now as u64 / 1000) {
+                observed_crossing = true;
+                break;
+            }
+        }
+        assert!(observed_crossing, "test inputs must force a cross-second ticket");
+    }
+
+    #[test]
+    fn playback_v5_keeps_timestamp_fields_aligned_across_second_boundary() {
+        let now = 1_800_000_000_999i64;
+        let state = PlaybackV5State {
+            started: 1_799_999_000_000,
+            nonce: "ABCDEFGHIJKLMNOPQRSTUVWX".to_owned(),
+        };
+        let mut observed_crossing = false;
+        for salt in 0..32 {
+            let pairs = vec![
+                ("aid".to_owned(), "1967".to_owned()),
+                ("device_id".to_owned(), "12345".to_owned()),
+                ("iid".to_owned(), "67890".to_owned()),
+                ("_rticket".to_owned(), now.to_string()),
+                ("test_salt".to_owned(), salt.to_string()),
+            ];
+            let (query, headers) = sign_playback_v5(
+                &state, &pairs, now, None, Some(test_v3_entropy()),
+            ).expect("playback v5 signature should be generated");
+            let ticket = query_value(&query, "_rticket").parse::<u64>().expect("ticket");
+            assert_eq!(
+                headers.get("x-khronos").and_then(|value| value.parse::<u64>().ok()),
+                Some(ticket / 1000)
+            );
+            assert_eq!(
+                headers.get("x-ss-req-ticket").and_then(|value| value.parse::<u64>().ok()),
+                Some(ticket)
+            );
+            if ticket / 1000 > (now as u64 / 1000) {
+                observed_crossing = true;
+                break;
+            }
+        }
+        assert!(observed_crossing, "test inputs must force a cross-second ticket");
     }
 
     #[test]

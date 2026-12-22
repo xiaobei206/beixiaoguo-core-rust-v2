@@ -23,7 +23,7 @@ pub mod verify;
 
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -201,6 +201,7 @@ struct Client {
     recently_recovered_identity: Mutex<Option<(String, String)>>,
     playback_identity_cache: PlaybackIdentityCache,
     active_playback: Mutex<HashMap<u64, PlaybackCancellationToken>>,
+    playback_active_requests: Arc<AtomicUsize>,
     next_playback_operation_id: AtomicU64,
     source_circuit_breakers: Mutex<HashMap<String, core_runtime::services::SourceCircuitBreaker>>,
     last_active_check_ms: AtomicU64,
@@ -766,6 +767,7 @@ fn create_client(
         recently_recovered_identity: Mutex::new(None),
         playback_identity_cache,
         active_playback: Mutex::new(HashMap::new()),
+        playback_active_requests: Arc::new(AtomicUsize::new(0)),
         next_playback_operation_id: AtomicU64::new(1),
         source_circuit_breakers: Mutex::new(HashMap::new()),
         last_active_check_ms: AtomicU64::new(0),

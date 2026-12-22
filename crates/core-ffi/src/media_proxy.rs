@@ -27,6 +27,14 @@ use serde_json::{Value, json};
 use zeroize::Zeroizing;
 
 trait MediaProxyTransportExt: RoundTripper + Send + Sync + 'static {
+    fn round_trip_media(
+        &self,
+        request: &HttpRequest,
+        cancellation: &CancellationToken,
+        deadline: Instant,
+        limits: TransportLimits,
+    ) -> Result<HttpResponse, core_model::CoreError>;
+
     fn into_native_transport(
         self: Arc<Self>,
     ) -> Option<Arc<core_runtime::native_http::NativeHttpTransport>>;
@@ -34,6 +42,19 @@ trait MediaProxyTransportExt: RoundTripper + Send + Sync + 'static {
 
 #[cfg(test)]
 impl MediaProxyTransportExt for super::ClientTransport {
+    fn round_trip_media(
+        &self,
+        request: &HttpRequest,
+        cancellation: &CancellationToken,
+        deadline: Instant,
+        limits: TransportLimits,
+    ) -> Result<HttpResponse, core_model::CoreError> {
+        match self.native_transport() {
+            Some(native) => native.round_trip_media(request, cancellation, deadline, limits),
+            None => self.round_trip(request, cancellation, deadline, limits),
+        }
+    }
+
     fn into_native_transport(
         self: Arc<Self>,
     ) -> Option<Arc<core_runtime::native_http::NativeHttpTransport>> {
@@ -43,6 +64,22 @@ impl MediaProxyTransportExt for super::ClientTransport {
 
 #[cfg(not(test))]
 impl MediaProxyTransportExt for super::ClientTransport {
+    fn round_trip_media(
+        &self,
+        request: &HttpRequest,
+        cancellation: &CancellationToken,
+        deadline: Instant,
+        limits: TransportLimits,
+    ) -> Result<HttpResponse, core_model::CoreError> {
+        core_runtime::native_http::NativeHttpTransport::round_trip_media(
+            self,
+            request,
+            cancellation,
+            deadline,
+            limits,
+        )
+    }
+
     fn into_native_transport(
         self: Arc<Self>,
     ) -> Option<Arc<core_runtime::native_http::NativeHttpTransport>> {
@@ -1165,11 +1202,22 @@ impl HostMediaSource {
         let snapshot = index
             .index_for_range(&mut reader, range.start..end_exclusive)
             .map_err(|error| {
+                let cancelled = context.is_cancelled()
+                    || self.stream_cancel.is_cancelled()
+                    || matches!(
+                        &error,
+                        core_media::MediaError::Io(source)
+                            if source.kind() == io::ErrorKind::Interrupted
+                    );
                 let mut diagnostic = lock_unpoison(&self.diagnostics);
                 diagnostic.stage = "cenc_range_index_failed".to_owned();
                 diagnostic.last_error = error.to_string();
-                RpcError::InvalidRequest
-            })?;
+                if cancelled {
+                    RpcError::Cancelled
+                } else {
+                    RpcError::InvalidRequest
+                }
+            })?
         Ok(Some(Arc::new(snapshot)))
     }
 
@@ -1224,6 +1272,9 @@ impl HostMediaSource {
         };
         let index = match built {
             Ok(index) => Arc::new(index),
+            Err(_) if context.is_cancelled() || self.stream_cancel.is_cancelled() => {
+                return Err(RpcError::Cancelled);
+            }
             Err(error) if !has_cenc_key => {
                 let mut diagnostic = lock_unpoison(&self.diagnostics);
                 diagnostic.stage = "mp4_index_failed_without_key".to_owned();
@@ -1980,11 +2031,11 @@ fn exchange_following_https_redirects(
                     _ = stop_watch.cancelled() => {}
                 }
             });
-            let result = transport.round_trip(&request, &combined, deadline, limits);
+            let result = transport.round_trip_media(&request, &combined, deadline, limits);
             stop_watcher.cancel();
             result
         } else {
-            transport.round_trip(&request, cancellation, deadline, limits)
+            transport.round_trip_media(&request, cancellation, deadline, limits)
         }
         .map_err(|error| {
             if cancellation.is_cancelled()

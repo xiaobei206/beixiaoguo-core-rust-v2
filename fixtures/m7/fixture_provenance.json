@@ -8,7 +8,7 @@
       "sha256": "19fb17e64a2cc5ccab10aade8396566a51b83b9b5cfe1bcfa0f7411138bf997f",
       "purpose": "Pins public mobile operation names and ABI input/timeout bounds without production identifiers or copied upstream test data.",
       "authored_from": [
-        "docs/GO_API_INVENTORY.md §5",
+        "docs/CROSS_PLATFORM_SERVICES.md §Input and resource bounds",
         "crates/core-ffi/src/lib.rs ABI constants and PUBLIC_OPERATIONS"
       ]
     },

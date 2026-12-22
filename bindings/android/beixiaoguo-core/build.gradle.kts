@@ -21,7 +21,7 @@ android {
         consumerProguardFiles("consumer-rules.pro")
         externalNativeBuild {
             cmake {
-                cppFlags += "-std=c11"
+                cFlags += "-std=c11"
             }
         }
     }

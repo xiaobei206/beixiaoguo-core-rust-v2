@@ -29,9 +29,10 @@ Core 返回协议结果、候选播放资源、编码/清晰度、URL/有效期�
 
 - V103 签名/注册心跳编码默认由 Rust 内置实现提供；宿主签名或注册编码 callback 可作为 override。缺少必要且可用的 HTTP exchange 时返回明确错误，不伪造目录或播放成功。
 - 受保护 classic MP4 与 fragmented MP4 可经可选 loopback media proxy 请求。代理只监听 loopback，向 native caller 提供 capability，使用有界 upstream Range I/O，不把媒体持久化到磁盘。
-- Playback resolver 只为本次选中的受保护 stream 派生 content key，并绑定到验证过的来源 URL。代理最多保留 128 个 URL/key 项；AES key 使用 `Zeroizing`，Close 清理缓存，key 不通过 JSON/FFI 暴露。
+- Playback resolver 为解析到的受保护 MP4 候选 stream 派生并注册 content key，并绑定到验证过的来源 URL；选中 stream 放在注册序列最后，降低后续候选触发 LRU 淘汰它的风险。代理最多保留 128 个 URL/key 项；AES key 使用 `Zeroizing`，Close 清理缓存，key 不通过 JSON/FFI 暴露。
+- `Playback::select` 对非空 `options.quality` 使用严格精确匹配；若要自动兼容选流，应传空字符串。非空质量值匹配不到时返回 `NoCompatibleStream`，不返回 `playback`。
 - `CencMp4Index` 在同一媒体源的 Range 请求间复用；`CencMp4Reader` 对读取的 sample 区域按 AES-CTR byte offset 解密并保留 clear-byte runs。支持范围限于 ISO CENC AES-CTR `cenc` 已实现布局（受支持的 `senc` 或配对 CENC `saiz/saio`）；`cbcs/cens`、`seig` overrides、constant-IV 等不支持布局 fail closed。
-- 该路径有合成 progressive/fMP4、随机 Seek、clear/encrypted region 和分块读取回归；不等于真实服务受保护样本、目标播放器、真机音画同步或性能验证。详见 [PARITY_ACCEPTANCE.md](PARITY_ACCEPTANCE.md) 的 PR #13 追加记录。
+- 合成 CI 通过不替代真实受保护片源、目标播放器、真机音画同步和性能验证。
 
 ### 4.2 HEVC hvcC level normalization（M9）
 
