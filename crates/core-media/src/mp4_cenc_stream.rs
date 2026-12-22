@@ -408,12 +408,9 @@ impl CencMp4Index {
             Ok(guard) => guard,
             Err(poisoned) => poisoned.into_inner(),
         };
-        {
-            // Header scanning is sequential. A bounded read-ahead window avoids one
-            // upstream HTTP Range request per small top-level box header.
-            let mut buffered_source = BufReader::with_capacity(STREAM_BUFFER_BYTES, &mut *source);
-            scan_lazy_fragment_headers(&mut buffered_source, &mut state, self.file_length, &range)?;
-        }
+        // Keep lazy indexing demand-driven: a generic read-ahead buffer can pull
+        // unrelated mdat payload even when the selected range does not overlap it.
+        scan_lazy_fragment_headers(source, &mut state, self.file_length, &range)?;
 
         let selected: Vec<usize> = state
             .fragments
