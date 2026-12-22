@@ -111,10 +111,7 @@ impl<T: AsyncRead + AsyncWrite + Unpin> AsyncWrite for WriteTimeoutIo<T> {
         }
     }
 
-    fn poll_flush(
-        self: Pin<&mut Self>,
-        cx: &mut Context<'_>,
-    ) -> Poll<io::Result<()>> {
+    fn poll_flush(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
         let this = self.get_mut();
         this.begin_write();
         match Pin::new(&mut this.inner).poll_flush(cx) {
@@ -133,10 +130,7 @@ impl<T: AsyncRead + AsyncWrite + Unpin> AsyncWrite for WriteTimeoutIo<T> {
         }
     }
 
-    fn poll_shutdown(
-        self: Pin<&mut Self>,
-        cx: &mut Context<'_>,
-    ) -> Poll<io::Result<()>> {
+    fn poll_shutdown(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
         let this = self.get_mut();
         this.begin_write();
         match Pin::new(&mut this.inner).poll_shutdown(cx) {
@@ -1070,11 +1064,10 @@ mod tests {
     }
 }
 
-
 #[cfg(test)]
 mod write_timeout_tests {
     use super::*;
-    use tokio::io::{duplex, AsyncWriteExt};
+    use tokio::io::{AsyncWriteExt, duplex};
 
     #[tokio::test]
     async fn stalled_socket_write_is_cancelled_at_the_configured_deadline() {
