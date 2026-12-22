@@ -55,24 +55,24 @@ impl<T> WriteTimeoutIo<T> {
             inner,
             timeout,
             pending_write_deadline: None,
-            timer: Box::pin(tokio::time::sleep(timeout)),
+            timer: Box::pin(tokio::time::sleep(Duration::ZERO)),
         }
     }
 
-    fn begin_write(&mut self) {
+    fn arm_and_poll_write_timer(&mut self, cx: &mut Context<'_>) -> bool {
         if self.pending_write_deadline.is_none() {
-            let deadline = tokio::time::Instant::now() + self.timeout;
+            let Some(deadline) = tokio::time::Instant::now().checked_add(self.timeout) else {
+                // An unrepresentable timeout is invalid; fail this stalled write closed.
+                return true;
+            };
             self.timer.as_mut().reset(deadline);
             self.pending_write_deadline = Some(deadline);
         }
+        self.timer.as_mut().poll(cx).is_ready()
     }
 
     fn end_write(&mut self) {
         self.pending_write_deadline = None;
-    }
-
-    fn poll_write_timer(&mut self, cx: &mut Context<'_>) -> bool {
-        self.timer.as_mut().poll(cx).is_ready()
     }
 }
 
@@ -94,13 +94,12 @@ impl<T: AsyncRead + AsyncWrite + Unpin> AsyncWrite for WriteTimeoutIo<T> {
         buffer: &[u8],
     ) -> Poll<io::Result<usize>> {
         let this = self.get_mut();
-        this.begin_write();
         match Pin::new(&mut this.inner).poll_write(cx, buffer) {
             Poll::Ready(result) => {
                 this.end_write();
                 Poll::Ready(result)
             }
-            Poll::Pending if this.poll_write_timer(cx) => {
+            Poll::Pending if this.arm_and_poll_write_timer(cx) => {
                 this.end_write();
                 Poll::Ready(Err(io::Error::new(
                     io::ErrorKind::TimedOut,
@@ -113,13 +112,12 @@ impl<T: AsyncRead + AsyncWrite + Unpin> AsyncWrite for WriteTimeoutIo<T> {
 
     fn poll_flush(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
         let this = self.get_mut();
-        this.begin_write();
         match Pin::new(&mut this.inner).poll_flush(cx) {
             Poll::Ready(result) => {
                 this.end_write();
                 Poll::Ready(result)
             }
-            Poll::Pending if this.poll_write_timer(cx) => {
+            Poll::Pending if this.arm_and_poll_write_timer(cx) => {
                 this.end_write();
                 Poll::Ready(Err(io::Error::new(
                     io::ErrorKind::TimedOut,
@@ -132,13 +130,12 @@ impl<T: AsyncRead + AsyncWrite + Unpin> AsyncWrite for WriteTimeoutIo<T> {
 
     fn poll_shutdown(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
         let this = self.get_mut();
-        this.begin_write();
         match Pin::new(&mut this.inner).poll_shutdown(cx) {
             Poll::Ready(result) => {
                 this.end_write();
                 Poll::Ready(result)
             }
-            Poll::Pending if this.poll_write_timer(cx) => {
+            Poll::Pending if this.arm_and_poll_write_timer(cx) => {
                 this.end_write();
                 Poll::Ready(Err(io::Error::new(
                     io::ErrorKind::TimedOut,
@@ -1077,6 +1074,17 @@ mod write_timeout_tests {
         assert!(
             matches!(result, Err(ref error) if error.kind() == io::ErrorKind::TimedOut),
             "a reader that never drains the socket must time out; got {result:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn overflowing_write_timeout_fails_closed_without_panicking() {
+        let (writer, _reader) = duplex(16);
+        let mut writer = WriteTimeoutIo::new(writer, Duration::MAX);
+        let result = writer.write_all(&vec![0u8; 1024]).await;
+        assert!(
+            matches!(result, Err(ref error) if error.kind() == io::ErrorKind::TimedOut),
+            "unrepresentable timeout must fail closed; got {result:?}"
         );
     }
 }

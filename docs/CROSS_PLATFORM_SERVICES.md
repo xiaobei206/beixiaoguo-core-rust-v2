@@ -48,4 +48,4 @@ These operations are exported through the existing JSON/C-ABI client, so both An
 
 ## Audit remediation recorded 2026-12-12
 
-The current implementation rejects control characters in search prefixes/suggestion text, reports danmaku truncation counts, and permits bounded 2 MiB service arguments consistently across the Rust C-ABI and Android JNI layers. The clear-media MP4 path refuses every protected track even when the parsed encrypted-sample list is empty. See the PR #15 exact-SHA acceptance addendum in PARITY_ACCEPTANCE.md for code and CI evidence.
+The current implementation rejects control characters in search prefixes/suggestion text, reports danmaku truncation counts, and permits bounded 2 MiB service arguments consistently across the Rust C-ABI and Android JNI layers. The clear-media MP4 path refuses every protected track even when the parsed encrypted-sample list is empty.

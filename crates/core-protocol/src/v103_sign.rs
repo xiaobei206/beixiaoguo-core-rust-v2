@@ -2103,7 +2103,7 @@ fn sign_request_v3(
     body: Option<&[u8]>,
     entropy: Option<Entropy>,
 ) -> Result<(String, BTreeMap<String, String>), CoreError> {
-    if now_millis <= 0 {
+    if now_millis <= 0 || now_millis > i64::MAX - 128 {
         return Err(CoreError::new(
             ErrorCode::SignatureInvalid,
             "signer.v3.timestamp",
@@ -2228,7 +2228,7 @@ fn sign_playback_v5(
     body: Option<&[u8]>,
     entropy: Option<Entropy>,
 ) -> Result<(String, BTreeMap<String, String>), CoreError> {
-    if now_millis <= 0 {
+    if now_millis <= 0 || now_millis > i64::MAX - 1024 {
         return Err(CoreError::new(
             ErrorCode::SignatureInvalid,
             "signer.v5.timestamp",
@@ -2805,6 +2805,46 @@ mod tests {
             "test inputs must force a cross-second ticket"
         );
         Ok(())
+    }
+
+    #[test]
+    fn v3_signer_rejects_timestamp_overflow() {
+        let pairs = vec![
+            ("aid".to_owned(), "1233".to_owned()),
+            ("device_id".to_owned(), "12345".to_owned()),
+            ("iid".to_owned(), "67890".to_owned()),
+        ];
+        let result = sign_request_v3(
+            "https://example.test/aweme/v1/feed/",
+            &pairs,
+            i64::MAX,
+            "12345",
+            "99.9.9",
+            None,
+            Some(test_v3_entropy()),
+        );
+        assert!(result.is_err());
+    }
+
+    #[test]
+    fn playback_v5_signer_rejects_timestamp_overflow() {
+        let state = PlaybackV5State {
+            started: 1_799_999_000_000,
+            nonce: "ABCDEFGHIJKLMNOPQRSTUVWX".to_owned(),
+        };
+        let pairs = vec![
+            ("aid".to_owned(), "1967".to_owned()),
+            ("device_id".to_owned(), "12345".to_owned()),
+            ("iid".to_owned(), "67890".to_owned()),
+        ];
+        let result = sign_playback_v5(
+            &state,
+            &pairs,
+            i64::MAX,
+            None,
+            Some(test_v3_entropy()),
+        );
+        assert!(result.is_err());
     }
 
     #[test]

@@ -1194,14 +1194,13 @@ impl HostMediaSource {
                         core_media::MediaError::Io(source)
                             if source.kind() == io::ErrorKind::Interrupted
                     );
+                if cancelled {
+                    return RpcError::Cancelled;
+                }
                 let mut diagnostic = lock_unpoison(&self.diagnostics);
                 diagnostic.stage = "cenc_range_index_failed".to_owned();
                 diagnostic.last_error = error.to_string();
-                if cancelled {
-                    RpcError::Cancelled
-                } else {
-                    RpcError::InvalidRequest
-                }
+                RpcError::InvalidRequest
             })?;
         Ok(Some(Arc::new(snapshot)))
     }
@@ -1257,7 +1256,15 @@ impl HostMediaSource {
         };
         let index = match built {
             Ok(index) => Arc::new(index),
-            Err(_) if context.is_cancelled() || self.stream_cancel.is_cancelled() => {
+            Err(error)
+                if context.is_cancelled()
+                    || self.stream_cancel.is_cancelled()
+                    || matches!(
+                        &error,
+                        core_media::MediaError::Io(source)
+                            if source.kind() == io::ErrorKind::Interrupted
+                    ) =>
+            {
                 return Err(RpcError::Cancelled);
             }
             Err(error) if !has_cenc_key => {
@@ -1371,6 +1378,16 @@ impl MediaSource for HostMediaSource {
                     .index_for_range(&mut range_reader, 0..metadata.length)
                     .map(Arc::new)
                     .map_err(|error| {
+                        if context.is_cancelled()
+                            || self.stream_cancel.is_cancelled()
+                            || matches!(
+                                &error,
+                                core_media::MediaError::Io(source)
+                                    if source.kind() == io::ErrorKind::Interrupted
+                            )
+                        {
+                            return RpcError::Cancelled;
+                        }
                         let mut diagnostic = lock_unpoison(&self.diagnostics);
                         diagnostic.stage = "cenc_range_index_failed".to_owned();
                         diagnostic.last_error = error.to_string();
@@ -1395,6 +1412,16 @@ impl MediaSource for HostMediaSource {
                     .index_for_range(&mut range_reader, 0..metadata.length)
                     .map(Arc::new)
                     .map_err(|error| {
+                        if context.is_cancelled()
+                            || self.stream_cancel.is_cancelled()
+                            || matches!(
+                                &error,
+                                core_media::MediaError::Io(source)
+                                    if source.kind() == io::ErrorKind::Interrupted
+                            )
+                        {
+                            return RpcError::Cancelled;
+                        }
                         let mut diagnostic = lock_unpoison(&self.diagnostics);
                         diagnostic.stage = "mp4_range_index_failed".to_owned();
                         diagnostic.last_error = error.to_string();
@@ -1493,11 +1520,13 @@ impl MediaSource for HostMediaSource {
             {
                 Ok(Ok(index)) => index,
                 Ok(Err(error)) => {
-                    record_media_stream_error(
-                        &source.diagnostics,
-                        "stream_range_index_failed",
-                        upstream_open_error_code(&error),
-                    );
+                    if !matches!(&error, RpcError::Cancelled) {
+                        record_media_stream_error(
+                            &source.diagnostics,
+                            "stream_range_index_failed",
+                            upstream_open_error_code(&error),
+                        );
+                    }
                     return Err(error);
                 }
                 Err(_) => {
@@ -2238,6 +2267,12 @@ impl HostRangeReader {
             expected,
         )
         .map_err(|error| {
+            if matches!(&error, RpcError::Cancelled)
+                || self.cancellation.is_cancelled()
+                || self.stream_cancel.is_cancelled()
+            {
+                return io::Error::new(io::ErrorKind::Interrupted, "media request cancelled");
+            }
             let mut diagnostic = lock_unpoison(&self.diagnostics);
             diagnostic.stage = "upstream_range_failed".to_owned();
             diagnostic.last_error = format!("upstream_range_failed: {error}");

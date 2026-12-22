@@ -223,7 +223,12 @@ impl CencMp4Index {
 
         // Progressive protected MP4 already has a complete sample table from the
         // metadata parse above. Reuse it rather than downloading/parsing a large moov twice.
-        if !moof_before_moov && !has_mvex && has_protected_tracks && !parsed.samples.is_empty() {
+        if !moof_before_moov
+            && !has_mvex
+            && has_protected_tracks
+            && !parsed.samples.is_empty()
+            && scan_cursor >= file_length
+        {
             let mut samples = parsed.samples;
             samples.sort_by_key(|sample| sample.offset);
             let mut metadata_patches = parsed.metadata_patches;
@@ -3177,6 +3182,31 @@ mod tests {
         let file = fragmented_file(&ciphertext, &encryption);
         let sample_offset = file.len() - ciphertext.len();
         assert_clear_view(file, sample_offset);
+    }
+
+    #[test]
+    fn lazy_index_falls_back_when_progressive_moov_is_followed_by_moof(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let (ciphertext, encryption) = encrypted_sample();
+        let mut file = progressive_file(&ciphertext, &encryption);
+
+        // Reuse a valid moof+mdat pair, but append it after a non-fragmented moov.
+        // This hybrid shape makes the lazy metadata scan stop before EOF.
+        let fragment = fragmented_file(&ciphertext, &encryption);
+        let moof_type = fragment
+            .windows(4)
+            .position(|window| window == b"moof")
+            .ok_or_else(|| std::io::Error::other("fragment has no moof box"))?;
+        let fragment_start = moof_type
+            .checked_sub(4)
+            .ok_or_else(|| std::io::Error::other("invalid moof box offset"))?;
+        file.extend_from_slice(&fragment[fragment_start..]);
+
+        let index = CencMp4Index::build_lazy(Cursor::new(file.clone()))?;
+        assert!(!index.is_lazy(), "hybrid MP4 must use the complete index");
+        assert_eq!(index.len(), file.len() as u64);
+        assert_eq!(index.encrypted_sample_count(), 2);
+        Ok(())
     }
 
     #[test]
