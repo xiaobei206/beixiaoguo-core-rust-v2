@@ -539,8 +539,8 @@ impl<R: Read + Seek> Seek for CencReader<R> {
 #[cfg(test)]
 mod tests {
     use super::{
-        Aes128, CencCipher, CencReader, DecryptRequest, MediaError, MediaLimits, decrypt_range,
-        parse_box_tree, AES_BLOCK_BYTES,
+        AES_BLOCK_BYTES, Aes128, CencCipher, CencReader, DecryptRequest, MediaError, MediaLimits,
+        decrypt_range, parse_box_tree,
     };
     use aes::cipher::KeyInit;
     use std::error::Error;
