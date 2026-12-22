@@ -27,6 +27,7 @@ use serde_json::{Value, json};
 use zeroize::Zeroizing;
 
 trait MediaProxyTransportExt: RoundTripper + Send + Sync + 'static {
+    #[cfg(test)]
     fn round_trip_media(
         &self,
         request: &HttpRequest,
@@ -64,22 +65,6 @@ impl MediaProxyTransportExt for super::ClientTransport {
 
 #[cfg(not(test))]
 impl MediaProxyTransportExt for super::ClientTransport {
-    fn round_trip_media(
-        &self,
-        request: &HttpRequest,
-        cancellation: &CancellationToken,
-        deadline: Instant,
-        limits: TransportLimits,
-    ) -> Result<HttpResponse, core_model::CoreError> {
-        core_runtime::native_http::NativeHttpTransport::round_trip_media(
-            self,
-            request,
-            cancellation,
-            deadline,
-            limits,
-        )
-    }
-
     fn into_native_transport(
         self: Arc<Self>,
     ) -> Option<Arc<core_runtime::native_http::NativeHttpTransport>> {
