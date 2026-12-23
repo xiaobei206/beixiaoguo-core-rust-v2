@@ -2596,8 +2596,8 @@ mod tests {
     #[test]
     fn replacing_or_removing_same_url_cenc_key_replaces_registered_stream()
     -> Result<(), Box<dyn std::error::Error>> {
-        use std::sync::atomic::AtomicU64;
         use std::sync::Arc;
+        use std::sync::atomic::AtomicU64;
 
         let manager = MediaProxyManager::default();
         let url = "https://media.example.invalid/rotate.mp4?token=synthetic".to_owned();
@@ -2608,16 +2608,22 @@ mod tests {
         )?);
 
         manager.register_cenc_key(vec![url.clone()], Zeroizing::new([0x11; 16]));
-        let first = manager.register_stream(&url, Arc::clone(&transport), Arc::clone(&timeout_ms))?;
+        let first = manager
+            .register_stream(&url, Arc::clone(&transport), Arc::clone(&timeout_ms))
+            .map_err(|_| std::io::Error::other("first stream registration failed"))?;
         assert!(!first.reused);
 
         manager.register_cenc_key(vec![url.clone()], Zeroizing::new([0x22; 16]));
-        let second = manager.register_stream(&url, Arc::clone(&transport), Arc::clone(&timeout_ms))?;
+        let second = manager
+            .register_stream(&url, Arc::clone(&transport), Arc::clone(&timeout_ms))
+            .map_err(|_| std::io::Error::other("rotated-key stream registration failed"))?;
         assert!(!second.reused);
         assert_ne!(first.stream_id, second.stream_id);
 
         manager.clear_all_cenc_keys();
-        let third = manager.register_stream(&url, transport, timeout_ms)?;
+        let third = manager
+            .register_stream(&url, transport, timeout_ms)
+            .map_err(|_| std::io::Error::other("keyless stream registration failed"))?;
         assert!(!third.reused);
         assert_ne!(second.stream_id, third.stream_id);
         manager.close();

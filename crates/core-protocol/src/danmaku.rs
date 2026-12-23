@@ -951,7 +951,6 @@ mod post_m8_query_escape_regressions {
     }
 }
 
-
 #[cfg(test)]
 mod origin_security_regressions {
     use super::{DanmakuResolvedOptions, V103CatalogProtocol};
@@ -984,8 +983,7 @@ mod origin_security_regressions {
     }
 
     #[test]
-    fn build_danmaku_request_rejects_http_api_origin()
-    -> Result<(), Box<dyn std::error::Error>> {
+    fn build_danmaku_request_rejects_http_api_origin() -> Result<(), Box<dyn std::error::Error>> {
         let protocol = V103CatalogProtocol {
             api_origin: "http://api.example.invalid".to_owned(),
             ..V103CatalogProtocol::default()

@@ -843,8 +843,9 @@ impl Client {
         {
             merged.store_region_src = updated.store_region_src.clone();
         }
-        merged.last_device_heartbeat_at =
-            merged.last_device_heartbeat_at.max(updated.last_device_heartbeat_at);
+        merged.last_device_heartbeat_at = merged
+            .last_device_heartbeat_at
+            .max(updated.last_device_heartbeat_at);
         merged.last_device_heartbeat_attempt_at = merged
             .last_device_heartbeat_attempt_at
             .max(updated.last_device_heartbeat_attempt_at);
@@ -2574,8 +2575,7 @@ impl SeriesBatchDeviceLifecycleHost for Client {
                 Err(_) => {
                     let mut failed_attempt = attempted.clone();
                     failed_attempt.last_device_heartbeat_attempt_at = now_ms;
-                    active =
-                        self.merge_lifecycle_profile_update(&attempted, &failed_attempt)?;
+                    active = self.merge_lifecycle_profile_update(&attempted, &failed_attempt)?;
                 }
             }
         }
