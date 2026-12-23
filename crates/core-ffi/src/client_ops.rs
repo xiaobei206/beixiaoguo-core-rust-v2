@@ -2319,6 +2319,7 @@ impl Client {
         *current = Some(candidate.clone());
         let identity = (candidate.device_id.clone(), candidate.install_id.clone());
         *lock_unpoison(&self.activated_identity) = Some(identity);
+        *lock_unpoison(&self.recently_recovered_identity) = None;
         self.last_active_check_ms.store(now_ms_u, Ordering::Release);
         Self::data_json(&candidate).map(|value| value.as_str().unwrap_or_default().to_owned())
     }
