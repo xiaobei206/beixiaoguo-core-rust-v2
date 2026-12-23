@@ -791,6 +791,71 @@ impl Client {
         Ok(())
     }
 
+    fn merge_lifecycle_profile_update(
+        &self,
+        baseline: &DeviceProfile,
+        updated: &DeviceProfile,
+    ) -> Result<DeviceProfile, CoreError> {
+        let mut current = lock_unpoison(&self.profile);
+        let Some(active) = current.as_mut() else {
+            *current = Some(updated.clone());
+            return Ok(updated.clone());
+        };
+        if profile_identity_key(active) != profile_identity_key(baseline) {
+            return Ok(active.clone());
+        }
+
+        let identity_changed = profile_identity_key(updated) != profile_identity_key(baseline);
+        let mut merged = active.clone();
+        if identity_changed {
+            merged.cdid = updated.cdid.clone();
+            merged.device_id = updated.device_id.clone();
+            merged.install_id = updated.install_id.clone();
+            merged.clientudid = updated.clientudid.clone();
+            if !updated.registered_at.is_zero() {
+                merged.registered_at = updated.registered_at.clone();
+            }
+        }
+        // A field changed in current while the request was in flight belongs to
+        // the concurrent response. Only copy a lifecycle response's field when
+        // it is the sole change relative to the original snapshot.
+        if active.klink_egdi == baseline.klink_egdi
+            && !updated.klink_egdi.is_empty()
+            && updated.klink_egdi != baseline.klink_egdi
+        {
+            merged.klink_egdi = updated.klink_egdi.clone();
+        }
+        if active.ttreq == baseline.ttreq
+            && !updated.ttreq.is_empty()
+            && updated.ttreq != baseline.ttreq
+        {
+            merged.ttreq = updated.ttreq.clone();
+        }
+        if active.store_region == baseline.store_region
+            && !updated.store_region.is_empty()
+            && updated.store_region != baseline.store_region
+        {
+            merged.store_region = updated.store_region.clone();
+        }
+        if active.store_region_src == baseline.store_region_src
+            && !updated.store_region_src.is_empty()
+            && updated.store_region_src != baseline.store_region_src
+        {
+            merged.store_region_src = updated.store_region_src.clone();
+        }
+        merged.last_device_heartbeat_at =
+            merged.last_device_heartbeat_at.max(updated.last_device_heartbeat_at);
+        merged.last_device_heartbeat_attempt_at = merged
+            .last_device_heartbeat_attempt_at
+            .max(updated.last_device_heartbeat_attempt_at);
+        if merged.registered_at.is_zero() && !updated.registered_at.is_zero() {
+            merged.registered_at = updated.registered_at.clone();
+        }
+        merged.validate()?;
+        *active = merged.clone();
+        Ok(merged)
+    }
+
     fn ensure_active_profile(&self, force: bool) -> ApiResult<DeviceProfile> {
         self.ensure_active_profile_with_heartbeat(force, true)
     }
@@ -841,6 +906,7 @@ impl Client {
         let was_registered = !profile.device_id.is_empty() && !profile.install_id.is_empty();
 
         if !was_registered {
+            let registration_baseline = profile.clone();
             let request = device_protocol
                 .build_registration_request(&profile, now_ms)
                 .map_err(api_error_from_core)?;
@@ -863,7 +929,9 @@ impl Client {
             merge_allowlisted_guest_cookies(&mut profile, &response.headers)
                 .map_err(api_error_from_core)?;
             profile.validate().map_err(api_error_from_core)?;
-            *lock_unpoison(&self.profile) = Some(profile.clone());
+            profile = self
+                .merge_lifecycle_profile_update(&registration_baseline, &profile)
+                .map_err(api_error_from_core)?;
         }
 
         let pair = (profile.device_id.clone(), profile.install_id.clone());
@@ -877,10 +945,13 @@ impl Client {
             device_protocol
                 .validate_activation_response(&response)
                 .map_err(api_error_from_core)?;
-            merge_allowlisted_guest_cookies(&mut profile, &response.headers)
+            let mut activated = profile.clone();
+            merge_allowlisted_guest_cookies(&mut activated, &response.headers)
                 .map_err(api_error_from_core)?;
-            profile.validate().map_err(api_error_from_core)?;
-            *lock_unpoison(&self.profile) = Some(profile.clone());
+            activated.validate().map_err(api_error_from_core)?;
+            profile = self
+                .merge_lifecycle_profile_update(&profile, &activated)
+                .map_err(api_error_from_core)?;
             *lock_unpoison(&self.activated_identity) = Some(pair);
         }
 
@@ -892,8 +963,12 @@ impl Client {
                             >= HEARTBEAT_INTERVAL_MS)));
         if heartbeat_due {
             let attempt_time = Self::timestamp_ms()?;
-            profile.last_device_heartbeat_attempt_at = attempt_time;
-            *lock_unpoison(&self.profile) = Some(profile.clone());
+            let baseline = profile.clone();
+            let mut attempted = baseline.clone();
+            attempted.last_device_heartbeat_attempt_at = attempt_time;
+            profile = self
+                .merge_lifecycle_profile_update(&baseline, &attempted)
+                .map_err(api_error_from_core)?;
             let request = device_protocol
                 .build_heartbeat_request(&profile, attempt_time)
                 .map_err(api_error_from_core)?;
@@ -913,16 +988,21 @@ impl Client {
                         if refreshed.device_id == profile.device_id
                             && refreshed.install_id == profile.install_id
                         {
+                            let mut updated = profile.clone();
                             if !refreshed.klink_egdi.is_empty() {
-                                profile.klink_egdi = refreshed.klink_egdi;
+                                updated.klink_egdi = refreshed.klink_egdi;
                             }
-                            profile.last_device_heartbeat_at = attempt_time;
-                            profile.last_device_heartbeat_attempt_at = attempt_time;
-                            if merge_allowlisted_guest_cookies(&mut profile, &response.headers)
+                            updated.last_device_heartbeat_at = attempt_time;
+                            updated.last_device_heartbeat_attempt_at = attempt_time;
+                            if merge_allowlisted_guest_cookies(&mut updated, &response.headers)
                                 .is_ok()
-                                && profile.validate().is_ok()
+                                && updated.validate().is_ok()
                             {
-                                *lock_unpoison(&self.profile) = Some(profile.clone());
+                                if let Ok(merged) =
+                                    self.merge_lifecycle_profile_update(&profile, &updated)
+                                {
+                                    profile = merged;
+                                }
                             }
                         }
                     }
@@ -930,6 +1010,7 @@ impl Client {
             }
         }
 
+        *lock_unpoison(&self.recently_recovered_identity) = None;
         self.last_active_check_ms.store(now_ms_u, Ordering::Release);
         Ok(profile)
     }
@@ -979,7 +1060,9 @@ impl Client {
 
         // Activation is serialized by the lifecycle lock. A concurrent request that
         // completed the rotation first is reused rather than registering again.
-        self.ensure_active_profile_with_heartbeat(false, false)
+        let result = self.ensure_active_profile_with_heartbeat(false, false);
+        *lock_unpoison(&self.recently_recovered_identity) = None;
+        result
     }
 
     fn ensure_active_device_operation(&self) -> ApiResult<Value> {
@@ -2448,7 +2531,16 @@ impl SeriesBatchDeviceLifecycleHost for Client {
         let was_registered = !active.device_id.is_empty() && !active.install_id.is_empty();
 
         if active.device_id.is_empty() || active.install_id.is_empty() {
-            active = action(DeviceLifecycleAction::Register, &active)?;
+            let before_register = active.clone();
+            let registered = action(DeviceLifecycleAction::Register, &before_register)?;
+            registered.validate()?;
+            if registered.device_id.is_empty() || registered.install_id.is_empty() {
+                return Err(CoreError::new(
+                    ErrorCode::DeviceRegistration,
+                    "ffi.lifecycle.registration_unregistered",
+                ));
+            }
+            active = self.merge_lifecycle_profile_update(&before_register, &registered)?;
             active.validate()?;
             if active.device_id.is_empty() || active.install_id.is_empty() {
                 return Err(CoreError::new(
@@ -2456,7 +2548,6 @@ impl SeriesBatchDeviceLifecycleHost for Client {
                     "ffi.lifecycle.registration_unregistered",
                 ));
             }
-            *lock_unpoison(&self.profile) = Some(active.clone());
             *lock_unpoison(&self.activated_identity) = None;
         }
 
@@ -2470,29 +2561,33 @@ impl SeriesBatchDeviceLifecycleHost for Client {
         if heartbeat_due {
             let mut attempted = active.clone();
             attempted.last_device_heartbeat_attempt_at = now_ms;
-            *lock_unpoison(&self.profile) = Some(attempted.clone());
+            active = self.merge_lifecycle_profile_update(&active, &attempted)?;
+            let attempted = active.clone();
             match action(DeviceLifecycleAction::Heartbeat, &attempted) {
                 Ok(mut refreshed) => {
                     refreshed.last_device_heartbeat_at = now_ms;
                     refreshed.last_device_heartbeat_attempt_at = now_ms;
                     refreshed.validate()?;
-                    active = refreshed;
-                    *lock_unpoison(&self.profile) = Some(active.clone());
+                    active = self.merge_lifecycle_profile_update(&attempted, &refreshed)?;
                 }
                 Err(error) if error.code() == ErrorCode::Canceled => return Err(error),
                 Err(_) => {
-                    active.last_device_heartbeat_attempt_at = now_ms;
-                    *lock_unpoison(&self.profile) = Some(active.clone());
+                    let mut failed_attempt = attempted.clone();
+                    failed_attempt.last_device_heartbeat_attempt_at = now_ms;
+                    active =
+                        self.merge_lifecycle_profile_update(&attempted, &failed_attempt)?;
                 }
             }
         }
 
         let identity = (active.device_id.clone(), active.install_id.clone());
         if lock_unpoison(&self.activated_identity).as_ref() != Some(&identity) {
-            active = action(DeviceLifecycleAction::Activate, &active)?;
-            active.validate()?;
-            *lock_unpoison(&self.profile) = Some(active.clone());
-            *lock_unpoison(&self.activated_identity) = Some(identity);
+            let before_activate = active.clone();
+            let activated = action(DeviceLifecycleAction::Activate, &before_activate)?;
+            activated.validate()?;
+            active = self.merge_lifecycle_profile_update(&before_activate, &activated)?;
+            *lock_unpoison(&self.activated_identity) =
+                Some((active.device_id.clone(), active.install_id.clone()));
         }
         *lock_unpoison(&self.recently_recovered_identity) = None;
         self.last_active_check_ms
@@ -2918,6 +3013,38 @@ mod mobile_argument_tests {
 
         assert_eq!(client.profile_snapshot()?.ttreq, "new-cookie");
         let _ = crate::invoke_close(handle, 1_000);
+        Ok(())
+    }
+
+    #[test]
+    fn lifecycle_writeback_preserves_concurrent_guest_cookie_updates()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let device = r#"{"brand":"Synthetic","model":"Model-X","os_version":"17","os_api":35,"build":"BUILD.123","resolution":"2400*1080","dpi":420,"channel":"demo"}"#;
+        let created = crate::invoke_create(device, "")?;
+        let handle = created["handle"].as_u64().ok_or("missing client handle")?;
+        let client = crate::lookup_client(handle)?;
+
+        let mut baseline = client.profile_snapshot()?;
+        baseline.ttreq = "baseline-cookie".to_owned();
+        baseline.store_region = "baseline-region".to_owned();
+        *lock_unpoison(&client.profile) = Some(baseline.clone());
+
+        // This simulates a normal request committing a newer Set-Cookie while a
+        // heartbeat/activation request is still in flight on the old snapshot.
+        let mut concurrent = baseline.clone();
+        concurrent.ttreq = "newer-request-cookie".to_owned();
+        *lock_unpoison(&client.profile) = Some(concurrent);
+
+        let mut lifecycle_response = baseline.clone();
+        lifecycle_response.ttreq = "stale-heartbeat-cookie".to_owned();
+        lifecycle_response.store_region = "new-region".to_owned();
+        lifecycle_response.last_device_heartbeat_at = 1_797_000_000_000;
+        let merged = client.merge_lifecycle_profile_update(&baseline, &lifecycle_response)?;
+
+        assert_eq!(merged.ttreq, "newer-request-cookie");
+        assert_eq!(merged.store_region, "new-region");
+        assert_eq!(merged.last_device_heartbeat_at, 1_797_000_000_000);
+        crate::invoke_close(handle, 1_000)?;
         Ok(())
     }
 

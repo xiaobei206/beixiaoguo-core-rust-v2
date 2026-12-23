@@ -62,7 +62,11 @@ static char *copy_utf8_with_limit(JNIEnv *env, jstring value,
         return NULL;
     }
     const jchar *chars = (*env)->GetStringChars(env, value, NULL);
-    if (chars == NULL || (*env)->ExceptionCheck(env)) {
+    if (chars == NULL) {
+        return NULL;
+    }
+    if ((*env)->ExceptionCheck(env)) {
+        (*env)->ReleaseStringChars(env, value, chars);
         return NULL;
     }
 

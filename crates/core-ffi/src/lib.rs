@@ -458,6 +458,7 @@ impl Client {
                 }
                 *lock_unpoison(&self.profile) = None;
                 *lock_unpoison(&self.activated_identity) = None;
+                *lock_unpoison(&self.recently_recovered_identity) = None;
                 self.playback_identity_cache.invalidate();
                 self.last_active_check_ms.store(0, Ordering::Release);
                 Ok(Value::String(String::new()))
@@ -837,16 +838,15 @@ fn close_client(handle: u64, grace_ms: u32) -> ApiResult<Value> {
     client.call_gate.stop_admission();
     client.closed.store(true, Ordering::Release);
     client.playback_identity_cache.close();
-    client.media_proxy.close();
+    // Deliver non-blocking cancellation signals before proxy.close joins its worker.
     client.cancel_active_playback();
-    // Signal Core-owned work first; never let foreign lifecycle callbacks delay
-    // cancellation of Rust operations or the start of the shared Close deadline.
     client.runtime.runtime().cancel_all();
     client.runtime.runtime().cancel_prefetch();
     #[cfg(test)]
     if let Some(host) = &client.host {
         host.cancel_all();
     }
+    client.media_proxy.close();
 
     let remaining = deadline.saturating_duration_since(Instant::now());
     if !client.call_gate.wait_for_drain(remaining) {

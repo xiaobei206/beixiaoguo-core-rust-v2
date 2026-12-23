@@ -240,7 +240,17 @@ class BeixiaoguoClient internal constructor(
             lock()
             try {
                 if (handle <= 0L) {
-                    while (closing) drained.await()
+                    while (closing) {
+                        try {
+                            drained.await()
+                        } catch (interrupted: InterruptedException) {
+                            Thread.currentThread().interrupt()
+                            throw CoreException(
+                                "close_interrupted",
+                                "Close was interrupted while waiting for another close to finish."
+                            )
+                        }
+                    }
                     return
                 }
                 closing = true
@@ -252,49 +262,68 @@ class BeixiaoguoClient internal constructor(
             }
         }
 
-        var cancellationFailure: RuntimeException? = null
-        try {
-            unwrapEnvelope(bridge.call(oldHandle, "Cancel", "{}"))
-        } catch (error: RuntimeException) {
-            cancellationFailure = error
-        }
-
+        var cancellationFailure: Throwable? = null
+        var closeFailure: Throwable? = null
         var operationsDrained = false
-        stateLock.lock()
+        var nativeCloseSucceeded = false
         try {
-            var remaining = closeDeadlineNanos - System.nanoTime()
-            while (activeCalls > 0 && remaining > 0) {
-                remaining = try {
-                    drained.awaitNanos(remaining)
-                } catch (interrupted: InterruptedException) {
-                    Thread.currentThread().interrupt()
-                    if (cancellationFailure == null) {
-                        cancellationFailure = CoreException(
-                            "close_interrupted",
-                            "Close was interrupted while waiting for active calls to drain."
-                        )
-                    }
-                    0L
-                }
-                if (activeCalls > 0) {
-                    remaining = closeDeadlineNanos - System.nanoTime()
-                }
+            try {
+                unwrapEnvelope(bridge.call(oldHandle, "Cancel", "{}"))
+            } catch (error: Throwable) {
+                if (error is InterruptedException) Thread.currentThread().interrupt()
+                cancellationFailure = error
             }
-            operationsDrained = activeCalls == 0
-        } finally {
-            stateLock.unlock()
-        }
 
-        val nativeGraceMillis = ((closeDeadlineNanos - System.nanoTime()).coerceAtLeast(0L) /
-            java.util.concurrent.TimeUnit.MILLISECONDS.toNanos(1))
-            .coerceAtMost(5_000L)
-            .toInt()
-        var closeFailure: RuntimeException? = null
-        try {
+            stateLock.lock()
+            try {
+                var remaining = closeDeadlineNanos - System.nanoTime()
+                while (activeCalls > 0 && remaining > 0) {
+                    remaining = try {
+                        drained.awaitNanos(remaining)
+                    } catch (interrupted: InterruptedException) {
+                        Thread.currentThread().interrupt()
+                        if (cancellationFailure == null) {
+                            cancellationFailure = CoreException(
+                                "close_interrupted",
+                                "Close was interrupted while waiting for active calls to drain."
+                            )
+                        }
+                        0L
+                    }
+                    if (activeCalls > 0) {
+                        remaining = closeDeadlineNanos - System.nanoTime()
+                    }
+                }
+                operationsDrained = activeCalls == 0
+            } finally {
+                stateLock.unlock()
+            }
+
+            val nativeGraceMillis = ((closeDeadlineNanos - System.nanoTime()).coerceAtLeast(0L) /
+                java.util.concurrent.TimeUnit.MILLISECONDS.toNanos(1))
+                .coerceAtMost(5_000L)
+                .toInt()
             unwrapEnvelope(bridge.close(oldHandle, nativeGraceMillis))
-        } catch (error: RuntimeException) {
+            nativeCloseSucceeded = true
+        } catch (error: Throwable) {
+            if (error is InterruptedException) Thread.currentThread().interrupt()
             closeFailure = error
         } finally {
+            // If cancellation, waiting, or native close itself threw an Error, make
+            // one best-effort zero-grace close attempt before releasing waiting closers.
+            if (!nativeCloseSucceeded) {
+                try {
+                    unwrapEnvelope(bridge.close(oldHandle, 0))
+                } catch (cleanupError: Throwable) {
+                    if (cleanupError is InterruptedException) Thread.currentThread().interrupt()
+                    val previousFailure = closeFailure
+                    if (previousFailure == null) {
+                        closeFailure = cleanupError
+                    } else if (previousFailure !== cleanupError) {
+                        previousFailure.addSuppressed(cleanupError)
+                    }
+                }
+            }
             stateLock.lock()
             try {
                 closing = false
@@ -306,7 +335,9 @@ class BeixiaoguoClient internal constructor(
 
         val failure = closeFailure
         if (failure != null) {
-            cancellationFailure?.let { failure.addSuppressed(it) }
+            cancellationFailure?.let {
+                if (failure !== it) failure.addSuppressed(it)
+            }
             throw failure
         }
         cancellationFailure?.let { throw it }

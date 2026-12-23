@@ -280,7 +280,7 @@ impl V103CatalogProtocol {
         };
         let parsed =
             parse_absolute_url(origin).ok_or_else(|| invalid("catalog.danmaku.api_origin"))?;
-        if parsed.path != "/" || !parsed.query.is_empty() {
+        if parsed.scheme != "https" || parsed.path != "/" || !parsed.query.is_empty() {
             return Err(invalid("catalog.danmaku.api_origin"));
         }
         let url = format!(
@@ -948,5 +948,62 @@ mod post_m8_query_escape_regressions {
     fn query_component_matches_go_query_escape_for_reserved_bytes() {
         assert_eq!(encode_component("a b! *'()~"), "a+b%21+%2A%27%28%29~");
         assert_eq!(encode_component("中文"), "%E4%B8%AD%E6%96%87");
+    }
+}
+
+
+#[cfg(test)]
+mod origin_security_regressions {
+    use super::{DanmakuResolvedOptions, V103CatalogProtocol};
+    use core_model::{DeviceDescriptor, DeviceProfile, GoTime};
+
+    fn registered_profile() -> Result<DeviceProfile, Box<dyn std::error::Error>> {
+        let mut profile = DeviceProfile::default();
+        profile.schema_version = 1;
+        profile.device = DeviceDescriptor {
+            brand: "Synthetic".to_owned(),
+            model: "Model-X".to_owned(),
+            os_version: "17".to_owned(),
+            os_api: 35,
+            build: "BUILD.123".to_owned(),
+            rom_version: String::new(),
+            resolution: "2400*1080".to_owned(),
+            dpi: 420,
+            channel: "demo".to_owned(),
+        };
+        profile.cdid = "cdid-a".to_owned();
+        profile.openudid = "openudid-a".to_owned();
+        profile.clientudid = "clientudid-a".to_owned();
+        profile.oaid = "oaid-a".to_owned();
+        profile.request_id = "request-id-a".to_owned();
+        profile.device_id = "device-a".to_owned();
+        profile.install_id = "install-a".to_owned();
+        profile.created_at = GoTime::parse("2026-01-01T00:00:00Z")?;
+        profile.registered_at = GoTime::parse("2026-01-01T00:00:00Z")?;
+        Ok(profile)
+    }
+
+    #[test]
+    fn build_danmaku_request_rejects_http_api_origin()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let protocol = V103CatalogProtocol {
+            api_origin: "http://api.example.invalid".to_owned(),
+            ..V103CatalogProtocol::default()
+        };
+        let profile = registered_profile()?;
+        let options = DanmakuResolvedOptions {
+            series_id: "series-1".to_owned(),
+            episode_id: "episode-1".to_owned(),
+            duration_ms: 10_000,
+            start_ms: 0,
+            page_size: 20,
+            service_cursor: String::new(),
+        };
+        assert!(
+            protocol
+                .build_danmaku_request(&profile, &options, 1_800_000_000_000)
+                .is_err()
+        );
+        Ok(())
     }
 }

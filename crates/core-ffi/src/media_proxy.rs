@@ -587,7 +587,7 @@ impl MediaProxyManager {
             let needs_key_upgrade = registry
                 .streams
                 .get(&existing_id)
-                .is_some_and(|entry| entry.source.cenc_key.is_none() && cenc_key.is_some());
+                .is_some_and(|entry| entry.source.cenc_key.as_deref() != cenc_key.as_deref());
             if !needs_key_upgrade && registry.streams.contains_key(&existing_id) {
                 registry.lru_order.retain(|id| id != &existing_id);
                 registry.lru_order.push_back(existing_id.clone());
@@ -705,7 +705,7 @@ impl MediaProxyManager {
             let needs_key_upgrade = registry
                 .streams
                 .get(&existing_id)
-                .is_some_and(|entry| entry.source.cenc_key.is_none() && cenc_key.is_some());
+                .is_some_and(|entry| entry.source.cenc_key.as_deref() != cenc_key.as_deref());
             if !needs_key_upgrade && registry.streams.contains_key(&existing_id) {
                 registry.lru_order.retain(|id| id != &existing_id);
                 registry.lru_order.push_back(existing_id.clone());
@@ -1338,6 +1338,14 @@ impl HostMediaSource {
     }
 }
 
+fn normalize_metadata_content_type(content_type: String, has_cenc_key: bool) -> String {
+    if has_cenc_key && content_type == "application/octet-stream" {
+        "video/mp4".to_owned()
+    } else {
+        content_type
+    }
+}
+
 impl MediaSource for HostMediaSource {
     fn metadata(
         &self,
@@ -1347,7 +1355,10 @@ impl MediaSource for HostMediaSource {
         let metadata = self.probe_metadata_with_prefetch(context)?;
         Ok(MediaMetadata {
             length: metadata.length,
-            content_type: metadata.content_type,
+            content_type: normalize_metadata_content_type(
+                metadata.content_type,
+                self.cenc_key.is_some(),
+            ),
         })
     }
 
@@ -1673,6 +1684,11 @@ impl MediaSource for HostMediaSource {
                                 }
                                 Some(Ok(bytes)) if bytes.is_empty() => continue,
                                 Some(Ok(_)) => {
+                                    record_media_stream_error(
+                                        &state.diagnostics,
+                                        "stream_read_failed",
+                                        "upstream_range_exceeded",
+                                    );
                                     state.done = true;
                                     drop(state.upstream.take());
                                     return Some((
@@ -2492,8 +2508,8 @@ fn valid_upstream_https_url(url: &str) -> bool {
 #[allow(clippy::unwrap_used)]
 mod tests {
     use super::{
-        MediaProxyError, MediaProxyManager, parse_content_range, single_reqwest_header,
-        valid_upstream_https_url,
+        MediaProxyError, MediaProxyManager, normalize_metadata_content_type, parse_content_range,
+        single_reqwest_header, valid_upstream_https_url,
     };
     use reqwest::header::{HeaderMap, HeaderValue};
     use zeroize::Zeroizing;
@@ -2559,6 +2575,53 @@ mod tests {
                 .resolve_cenc_key("https://media.example.invalid/ep1_720.mp4?token=three")
                 .is_none()
         );
+    }
+
+    #[test]
+    fn cenc_metadata_normalizes_generic_cdn_mime_to_mp4() {
+        assert_eq!(
+            normalize_metadata_content_type("application/octet-stream".to_owned(), true),
+            "video/mp4"
+        );
+        assert_eq!(
+            normalize_metadata_content_type("video/mp4".to_owned(), true),
+            "video/mp4"
+        );
+        assert_eq!(
+            normalize_metadata_content_type("application/octet-stream".to_owned(), false),
+            "application/octet-stream"
+        );
+    }
+
+    #[test]
+    fn replacing_or_removing_same_url_cenc_key_replaces_registered_stream()
+    -> Result<(), Box<dyn std::error::Error>> {
+        use std::sync::atomic::AtomicU64;
+        use std::sync::Arc;
+
+        let manager = MediaProxyManager::default();
+        let url = "https://media.example.invalid/rotate.mp4?token=synthetic".to_owned();
+        let timeout_ms = Arc::new(AtomicU64::new(15_000));
+        let transport = Arc::new(crate::host::CallbackRoundTripper::new_native(
+            Arc::clone(&timeout_ms),
+            core_runtime::native_http::NativeHttpConfig::default(),
+        )?);
+
+        manager.register_cenc_key(vec![url.clone()], Zeroizing::new([0x11; 16]));
+        let first = manager.register_stream(&url, Arc::clone(&transport), Arc::clone(&timeout_ms))?;
+        assert!(!first.reused);
+
+        manager.register_cenc_key(vec![url.clone()], Zeroizing::new([0x22; 16]));
+        let second = manager.register_stream(&url, Arc::clone(&transport), Arc::clone(&timeout_ms))?;
+        assert!(!second.reused);
+        assert_ne!(first.stream_id, second.stream_id);
+
+        manager.clear_all_cenc_keys();
+        let third = manager.register_stream(&url, transport, timeout_ms)?;
+        assert!(!third.reused);
+        assert_ne!(second.stream_id, third.stream_id);
+        manager.close();
+        Ok(())
     }
 
     #[test]
