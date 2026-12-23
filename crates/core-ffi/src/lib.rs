@@ -859,7 +859,12 @@ fn close_client(handle: u64, grace_ms: u32) -> ApiResult<Value> {
         if let Some(host) = &client.host {
             host.close();
         }
-        *lock_unpoison(&client.profile) = None;
+        {
+            let mut profile = lock_unpoison(&client.profile);
+            *profile = None;
+            *lock_unpoison(&client.activated_identity) = None;
+            *lock_unpoison(&client.recently_recovered_identity) = None;
+        }
         return Err(ApiError::new(
             "close_timeout",
             "The client is closed; admitted C-ABI calls did not drain before the grace deadline.",
@@ -868,7 +873,12 @@ fn close_client(handle: u64, grace_ms: u32) -> ApiResult<Value> {
     // The handle is closed to new calls and the C-ABI call gate has drained.
     // Re-clear listeners, streams and CENC material after all in-flight operations.
     client.media_proxy.close();
-    *lock_unpoison(&client.profile) = None;
+    {
+        let mut profile = lock_unpoison(&client.profile);
+        *profile = None;
+        *lock_unpoison(&client.activated_identity) = None;
+        *lock_unpoison(&client.recently_recovered_identity) = None;
+    }
     let remaining = deadline.saturating_duration_since(Instant::now());
     if !client.runtime.close(remaining) {
         return Err(ApiError::new(

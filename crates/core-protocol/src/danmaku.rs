@@ -975,8 +975,8 @@ mod origin_security_regressions {
             clientudid: "clientudid-a".to_owned(),
             oaid: "oaid-a".to_owned(),
             request_id: "request-id-a".to_owned(),
-            device_id: "device-a".to_owned(),
-            install_id: "install-a".to_owned(),
+            device_id: "7100000000000011".to_owned(),
+            install_id: "7200000000000022".to_owned(),
             created_at: GoTime::parse("2026-01-01T00:00:00Z")?,
             registered_at: GoTime::parse("2026-01-01T00:00:00Z")?,
             ..DeviceProfile::default()
@@ -991,17 +991,29 @@ mod origin_security_regressions {
         };
         let profile = registered_profile()?;
         let options = DanmakuResolvedOptions {
-            series_id: "series-1".to_owned(),
-            episode_id: "episode-1".to_owned(),
+            series_id: "7100000000000101".to_owned(),
+            episode_id: "7200000000000201".to_owned(),
             duration_ms: 10_000,
             start_ms: 0,
             page_size: 20,
             service_cursor: String::new(),
         };
+        let error = protocol
+            .build_danmaku_request(&profile, &options, 1_800_000_000_000)
+            .err()
+            .ok_or("HTTP api_origin must be rejected")?;
+        assert_eq!(error.op(), "catalog.danmaku.api_origin");
+
+        let https_protocol = V103CatalogProtocol {
+            api_origin: "https://api.example.invalid".to_owned(),
+            ..V103CatalogProtocol::default()
+        };
+        let request =
+            https_protocol.build_danmaku_request(&profile, &options, 1_800_000_000_000)?;
         assert!(
-            protocol
-                .build_danmaku_request(&profile, &options, 1_800_000_000_000)
-                .is_err()
+            request
+                .url
+                .starts_with("https://api.example.invalid/novel/commentapi/comment/list/7200000000000201/v1/?")
         );
         Ok(())
     }

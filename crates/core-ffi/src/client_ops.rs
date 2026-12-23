@@ -629,6 +629,9 @@ impl Client {
         // device descriptor. Lazily create a fresh anonymous profile on the next
         // profile-dependent operation so an explicit reset does not brick the client.
         let mut guard = lock_unpoison(&self.profile);
+        if self.closed.load(Ordering::Acquire) {
+            return Err(ApiError::new("closed", "Client is closed."));
+        }
         if guard.is_none() {
             *guard = Some(super::new_anonymous_profile(self.device.clone())?);
         }
@@ -771,6 +774,9 @@ impl Client {
         response: &HttpResponse,
     ) -> ApiResult<()> {
         let mut current = lock_unpoison(&self.profile);
+        if self.closed.load(Ordering::Acquire) {
+            return Err(ApiError::new("closed", "Client is closed."));
+        }
         let current_profile = current.as_mut().ok_or_else(|| {
             ApiError::new(
                 "profile_changed",
@@ -797,6 +803,12 @@ impl Client {
         updated: &DeviceProfile,
     ) -> Result<DeviceProfile, CoreError> {
         let mut current = lock_unpoison(&self.profile);
+        if self.closed.load(Ordering::Acquire) {
+            return Err(CoreError::new(
+                ErrorCode::Canceled,
+                "ffi.lifecycle.client_closed",
+            ));
+        }
         let Some(active) = current.as_mut() else {
             *current = Some(updated.clone());
             return Ok(updated.clone());
@@ -1062,7 +1074,11 @@ impl Client {
         // Activation is serialized by the lifecycle lock. A concurrent request that
         // completed the rotation first is reused rather than registering again.
         let result = self.ensure_active_profile_with_heartbeat(false, false);
-        *lock_unpoison(&self.recently_recovered_identity) = None;
+        let recovered_identity = (replacement.device_id.clone(), replacement.install_id.clone());
+        let mut recent = lock_unpoison(&self.recently_recovered_identity);
+        if recent.as_ref() == Some(&recovered_identity) {
+            *recent = None;
+        }
         result
     }
 
@@ -2307,6 +2323,9 @@ impl Client {
         let now_ms_u = u64::try_from(now_ms)
             .map_err(|_| ApiError::new("clock_invalid", "The system clock is invalid."))?;
         let mut current = lock_unpoison(&self.profile);
+        if self.closed.load(Ordering::Acquire) {
+            return Err(ApiError::new("closed", "Client is closed."));
+        }
         let unchanged = current
             .as_ref()
             .is_some_and(|value| profile_identity_key(value) == profile_identity_key(&original));
@@ -2628,10 +2647,19 @@ impl SeriesBatchDeviceLifecycleHost for Client {
         let _lifecycle = self
             .lock_lifecycle_transition()
             .map_err(|_| CoreError::new(ErrorCode::ConcurrencyLimit, "ffi.lifecycle.busy"))?;
-        let current = lock_unpoison(&self.profile)
-            .as_ref()
-            .cloned()
-            .unwrap_or_else(|| rejected.clone());
+        let current = {
+            let profile = lock_unpoison(&self.profile);
+            if self.closed.load(Ordering::Acquire) {
+                return Err(CoreError::new(
+                    ErrorCode::Canceled,
+                    "ffi.lifecycle.client_closed",
+                ));
+            }
+            profile
+                .as_ref()
+                .cloned()
+                .unwrap_or_else(|| rejected.clone())
+        };
         current.validate()?;
         if profile_identity_key(&current) != profile_identity_key(rejected) {
             if !current.device_id.is_empty() && !current.install_id.is_empty() {
@@ -2655,12 +2683,21 @@ impl SeriesBatchDeviceLifecycleHost for Client {
                 "ffi.lifecycle.recovery_identity_unchanged",
             ));
         }
-        *lock_unpoison(&self.profile) = Some(replacement.clone());
-        *lock_unpoison(&self.activated_identity) = None;
-        *lock_unpoison(&self.recently_recovered_identity) = Some((
-            replacement.device_id.clone(),
-            replacement.install_id.clone(),
-        ));
+        {
+            let mut profile = lock_unpoison(&self.profile);
+            if self.closed.load(Ordering::Acquire) {
+                return Err(CoreError::new(
+                    ErrorCode::Canceled,
+                    "ffi.lifecycle.client_closed",
+                ));
+            }
+            *profile = Some(replacement.clone());
+            *lock_unpoison(&self.activated_identity) = None;
+            *lock_unpoison(&self.recently_recovered_identity) = Some((
+                replacement.device_id.clone(),
+                replacement.install_id.clone(),
+            ));
+        }
         self.playback_identity_cache.invalidate();
         self.last_active_check_ms.store(0, Ordering::Release);
         Ok(replacement)
@@ -3046,6 +3083,29 @@ mod mobile_argument_tests {
         assert_eq!(merged.store_region, "new-region");
         assert_eq!(merged.last_device_heartbeat_at, 1_797_000_000_000);
         crate::invoke_close(handle, 1_000)?;
+        Ok(())
+    }
+
+    #[test]
+    fn lifecycle_writeback_does_not_resurrect_profile_after_close()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let device = r#"{\"brand\":\"Synthetic\",\"model\":\"Model-X\",\"os_version\":\"17\",\"os_api\":35,\"build\":\"BUILD.123\",\"resolution\":\"2400*1080\",\"dpi\":420,\"channel\":\"demo\"}"#;
+        let created = crate::invoke_create(device, "")?;
+        let handle = created["handle"].as_u64().ok_or("missing client handle")?;
+        let client = crate::lookup_client(handle)?;
+        let baseline = client.profile_snapshot()?;
+        let updated = baseline.clone();
+
+        crate::invoke_close(handle, 1_000)?;
+        assert!(client.closed.load(Ordering::Acquire));
+        assert!(lock_unpoison(&client.profile).is_none());
+
+        let error = client
+            .merge_lifecycle_profile_update(&baseline, &updated)
+            .err()
+            .ok_or("lifecycle writeback unexpectedly succeeded after close")?;
+        assert_eq!(error.code(), ErrorCode::Canceled);
+        assert!(lock_unpoison(&client.profile).is_none());
         Ok(())
     }
 

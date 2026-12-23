@@ -1338,8 +1338,8 @@ impl HostMediaSource {
     }
 }
 
-fn normalize_metadata_content_type(content_type: String, has_cenc_key: bool) -> String {
-    if has_cenc_key && content_type == "application/octet-stream" {
+fn normalize_metadata_content_type(content_type: String, normalize_to_mp4: bool) -> String {
+    if normalize_to_mp4 && content_type == "application/octet-stream" {
         "video/mp4".to_owned()
     } else {
         content_type
@@ -1353,12 +1353,10 @@ impl MediaSource for HostMediaSource {
         context: &OperationContext,
     ) -> Result<MediaMetadata, RpcError> {
         let metadata = self.probe_metadata_with_prefetch(context)?;
+        let normalize_to_mp4 = self.cenc_key.is_some() || is_mp4_media(&metadata);
         Ok(MediaMetadata {
             length: metadata.length,
-            content_type: normalize_metadata_content_type(
-                metadata.content_type,
-                self.cenc_key.is_some(),
-            ),
+            content_type: normalize_metadata_content_type(metadata.content_type, normalize_to_mp4),
         })
     }
 
@@ -2578,7 +2576,7 @@ mod tests {
     }
 
     #[test]
-    fn cenc_metadata_normalizes_generic_cdn_mime_to_mp4() {
+    fn metadata_content_type_normalization_matches_mp4_detection() {
         assert_eq!(
             normalize_metadata_content_type("application/octet-stream".to_owned(), true),
             "video/mp4"
@@ -2590,6 +2588,22 @@ mod tests {
         assert_eq!(
             normalize_metadata_content_type("application/octet-stream".to_owned(), false),
             "application/octet-stream"
+        );
+
+        let clear_mp4 = CachedMediaMetadata {
+            resolved_url: "https://media.example.invalid/clear.mp4?token=synthetic".to_owned(),
+            length: 128,
+            content_type: "application/octet-stream".to_owned(),
+            cenc_index: None,
+            index_probed: false,
+        };
+        assert!(is_mp4_media(&clear_mp4));
+        assert_eq!(
+            normalize_metadata_content_type(
+                clear_mp4.content_type.clone(),
+                is_mp4_media(&clear_mp4),
+            ),
+            "video/mp4"
         );
     }
 

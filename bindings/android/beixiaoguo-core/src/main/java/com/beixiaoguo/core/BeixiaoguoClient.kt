@@ -265,7 +265,7 @@ class BeixiaoguoClient internal constructor(
         var cancellationFailure: Throwable? = null
         var closeFailure: Throwable? = null
         var operationsDrained = false
-        var nativeCloseSucceeded = false
+        var nativeCloseAttempted = false
         try {
             try {
                 unwrapEnvelope(bridge.call(oldHandle, "Cancel", "{}"))
@@ -303,15 +303,15 @@ class BeixiaoguoClient internal constructor(
                 java.util.concurrent.TimeUnit.MILLISECONDS.toNanos(1))
                 .coerceAtMost(5_000L)
                 .toInt()
+            nativeCloseAttempted = true
             unwrapEnvelope(bridge.close(oldHandle, nativeGraceMillis))
-            nativeCloseSucceeded = true
         } catch (error: Throwable) {
             if (error is InterruptedException) Thread.currentThread().interrupt()
             closeFailure = error
         } finally {
-            // If cancellation, waiting, or native close itself threw an Error, make
-            // one best-effort zero-grace close attempt before releasing waiting closers.
-            if (!nativeCloseSucceeded) {
+            // If cancellation or waiting threw an Error before native close was ever invoked,
+            // make one best-effort zero-grace close attempt without double-closing a consumed handle.
+            if (!nativeCloseAttempted) {
                 try {
                     unwrapEnvelope(bridge.close(oldHandle, 0))
                 } catch (cleanupError: Throwable) {

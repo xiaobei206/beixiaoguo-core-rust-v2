@@ -11,6 +11,7 @@ import org.json.JSONObject
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 
 @RunWith(AndroidJUnit4::class)
 class BeixiaoguoClientSmokeTest {
@@ -66,6 +67,26 @@ class BeixiaoguoClientSmokeTest {
     }
 
     @Test
+    fun testCloseTimeoutDoesNotRetryConsumedNativeHandle() {
+        val bridge = CloseTimeoutBridge()
+        val client = BeixiaoguoClient(9L, bridge)
+
+        val failure = try {
+            client.close()
+            null
+        } catch (error: CoreException) {
+            error
+        }
+
+        assertEquals("close_timeout must remain the original close error", "close_timeout", failure?.code)
+        assertEquals("a consumed native handle must be closed exactly once", 1, bridge.closeCalls.get())
+        assertTrue(
+            "close_timeout must not be polluted by a redundant invalid_handle retry",
+            failure != null && failure.suppressed.isEmpty()
+        )
+    }
+
+    @Test
     fun testCloseCancelsAndCallsNativeCloseAfterBlockedCallReturns() {
         val bridge = BlockingBridge()
         val client = BeixiaoguoClient(8L, bridge)
@@ -112,6 +133,26 @@ class BeixiaoguoClientSmokeTest {
         )
         assertNull(closeFailure[0])
         assertNull(operationFailure[0])
+    }
+
+    private class CloseTimeoutBridge : ClientBridge {
+        val closeCalls = AtomicInteger(0)
+
+        override fun call(handle: Long, operation: String, argumentsJson: String): String =
+            JSONObject().put("ok", true).put("result", "").toString()
+
+        override fun close(handle: Long, graceMillis: Int): String {
+            closeCalls.incrementAndGet()
+            return JSONObject()
+                .put("ok", false)
+                .put(
+                    "error",
+                    JSONObject()
+                        .put("code", "close_timeout")
+                        .put("message", "The client is closed; admitted calls did not drain.")
+                )
+                .toString()
+        }
     }
 
     private class BlockingBridge : ClientBridge {
