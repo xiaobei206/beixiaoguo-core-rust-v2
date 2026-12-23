@@ -263,7 +263,7 @@ jobs:
 
   ios-xcframework:
     name: iOS 15 XCFramework (device + simulator)
-    runs-on: macos-15 # macos-14 GitHub-hosted runners retired on 2026-11-02
+    runs-on: macos-15-intel # use the alternate hosted macOS pool while ARM64 runner allocation is degraded
     timeout-minutes: 55
     steps:
       - uses: actions/checkout@v4
