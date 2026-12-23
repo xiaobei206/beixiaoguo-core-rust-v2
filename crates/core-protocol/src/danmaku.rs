@@ -957,29 +957,30 @@ mod origin_security_regressions {
     use core_model::{DeviceDescriptor, DeviceProfile, GoTime};
 
     fn registered_profile() -> Result<DeviceProfile, Box<dyn std::error::Error>> {
-        let mut profile = DeviceProfile::default();
-        profile.schema_version = 1;
-        profile.device = DeviceDescriptor {
-            brand: "Synthetic".to_owned(),
-            model: "Model-X".to_owned(),
-            os_version: "17".to_owned(),
-            os_api: 35,
-            build: "BUILD.123".to_owned(),
-            rom_version: String::new(),
-            resolution: "2400*1080".to_owned(),
-            dpi: 420,
-            channel: "demo".to_owned(),
-        };
-        profile.cdid = "cdid-a".to_owned();
-        profile.openudid = "openudid-a".to_owned();
-        profile.clientudid = "clientudid-a".to_owned();
-        profile.oaid = "oaid-a".to_owned();
-        profile.request_id = "request-id-a".to_owned();
-        profile.device_id = "device-a".to_owned();
-        profile.install_id = "install-a".to_owned();
-        profile.created_at = GoTime::parse("2026-01-01T00:00:00Z")?;
-        profile.registered_at = GoTime::parse("2026-01-01T00:00:00Z")?;
-        Ok(profile)
+        Ok(DeviceProfile {
+            schema_version: 1,
+            device: DeviceDescriptor {
+                brand: "Synthetic".to_owned(),
+                model: "Model-X".to_owned(),
+                os_version: "17".to_owned(),
+                os_api: 35,
+                build: "BUILD.123".to_owned(),
+                rom_version: String::new(),
+                resolution: "2400*1080".to_owned(),
+                dpi: 420,
+                channel: "demo".to_owned(),
+            },
+            cdid: "cdid-a".to_owned(),
+            openudid: "openudid-a".to_owned(),
+            clientudid: "clientudid-a".to_owned(),
+            oaid: "oaid-a".to_owned(),
+            request_id: "request-id-a".to_owned(),
+            device_id: "device-a".to_owned(),
+            install_id: "install-a".to_owned(),
+            created_at: GoTime::parse("2026-01-01T00:00:00Z")?,
+            registered_at: GoTime::parse("2026-01-01T00:00:00Z")?,
+            ..DeviceProfile::default()
+        })
     }
 
     #[test]
