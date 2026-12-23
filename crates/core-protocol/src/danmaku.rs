@@ -1010,11 +1010,9 @@ mod origin_security_regressions {
         };
         let request =
             https_protocol.build_danmaku_request(&profile, &options, 1_800_000_000_000)?;
-        assert!(
-            request
-                .url
-                .starts_with("https://api.example.invalid/novel/commentapi/comment/list/7200000000000201/v1/?")
-        );
+        assert!(request.url.starts_with(
+            "https://api.example.invalid/novel/commentapi/comment/list/7200000000000201/v1/?"
+        ));
         Ok(())
     }
 }

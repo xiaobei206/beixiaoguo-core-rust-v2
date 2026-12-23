@@ -1063,7 +1063,7 @@ impl Client {
             registered.validate()?;
             Ok(registered)
         };
-        let _replacement = SeriesBatchDeviceLifecycleHost::recover_rejected_profile(
+        let replacement = SeriesBatchDeviceLifecycleHost::recover_rejected_profile(
             self,
             rejected,
             &candidate,
@@ -1074,7 +1074,10 @@ impl Client {
         // Activation is serialized by the lifecycle lock. A concurrent request that
         // completed the rotation first is reused rather than registering again.
         let result = self.ensure_active_profile_with_heartbeat(false, false);
-        let recovered_identity = (replacement.device_id.clone(), replacement.install_id.clone());
+        let recovered_identity = (
+            replacement.device_id.clone(),
+            replacement.install_id.clone(),
+        );
         let mut recent = lock_unpoison(&self.recently_recovered_identity);
         if recent.as_ref() == Some(&recovered_identity) {
             *recent = None;
