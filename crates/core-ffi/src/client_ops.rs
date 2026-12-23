@@ -629,10 +629,10 @@ impl Client {
         // device descriptor. Lazily create a fresh anonymous profile on the next
         // profile-dependent operation so an explicit reset does not brick the client.
         let mut guard = lock_unpoison(&self.profile);
-        if self.closed.load(Ordering::Acquire) {
-            return Err(ApiError::new("closed", "Client is closed."));
-        }
         if guard.is_none() {
+            if self.closed.load(Ordering::Acquire) {
+                return Err(ApiError::new("closed", "Client is closed."));
+            }
             *guard = Some(super::new_anonymous_profile(self.device.clone())?);
         }
         let profile = guard.as_ref().cloned().ok_or_else(|| {
@@ -3092,7 +3092,7 @@ mod mobile_argument_tests {
     #[test]
     fn lifecycle_writeback_does_not_resurrect_profile_after_close()
     -> Result<(), Box<dyn std::error::Error>> {
-        let device = r#"{\"brand\":\"Synthetic\",\"model\":\"Model-X\",\"os_version\":\"17\",\"os_api\":35,\"build\":\"BUILD.123\",\"resolution\":\"2400*1080\",\"dpi\":420,\"channel\":\"demo\"}"#;
+        let device = r#"{"brand":"Synthetic","model":"Model-X","os_version":"17","os_api":35,"build":"BUILD.123","resolution":"2400*1080","dpi":420,"channel":"demo"}"#;
         let created = crate::invoke_create(device, "")?;
         let handle = created["handle"].as_u64().ok_or("missing client handle")?;
         let client = crate::lookup_client(handle)?;
