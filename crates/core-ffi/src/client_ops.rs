@@ -2146,16 +2146,7 @@ impl Client {
                 if !stream.protected {
                     continue;
                 }
-                let path_lower = stream
-                    .url
-                    .split(['?', '#'])
-                    .next()
-                    .unwrap_or_default()
-                    .to_ascii_lowercase();
-                let is_manifest_stream = stream.hls
-                    || path_lower.ends_with(".m3u8")
-                    || (stream.dash && path_lower.ends_with(".mpd"));
-                if is_manifest_stream {
+                if is_cenc_manifest_stream(&stream.url, stream.hls, stream.dash) {
                     cenc_key_failures.push(json!({
                         "definition": stream.definition,
                         "reason": "protected_container_not_supported_by_mp4_proxy"
@@ -2536,6 +2527,15 @@ fn playback_metadata(profile: &DeviceProfile) -> V103DeviceMetadata {
     }
 }
 
+fn is_cenc_manifest_stream(url: &str, hls: bool, dash: bool) -> bool {
+    let path = url
+        .split(['?', '#'])
+        .next()
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    hls || path.ends_with(".m3u8") || (dash && path.ends_with(".mpd"))
+}
+
 fn profile_identity_key(profile: &DeviceProfile) -> (String, String, String, String) {
     (
         profile.cdid.clone(),
@@ -2724,6 +2724,69 @@ impl SeriesBatchDeviceLifecycleHost for Client {
 #[cfg(test)]
 mod mobile_argument_tests {
     use super::*;
+
+    #[test]
+    fn dynamic_dash_fmp4_registers_cenc_key_but_mpd_manifest_does_not()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let fixture: Value = serde_json::from_slice(include_bytes!(
+            "../../../fixtures/m4/dynamic_dash_response.json"
+        ))?;
+        let mut model = fixture
+            .pointer("/data/1/video_model")
+            .cloned()
+            .ok_or("fixture video model missing")?;
+        model["video_duration"] = json!("64.12");
+        model["fallback_api"] = json!("https://vod.bytedanceapi.com/playback?token=synthetic");
+        let rows = model
+            .pointer_mut("/dynamic_video/dynamic_video_list")
+            .and_then(Value::as_array_mut)
+            .ok_or("dynamic video rows missing")?;
+        let stream_row = rows.first_mut().ok_or("dynamic video row missing")?;
+        stream_row["main_url"] =
+            json!("https://media.example.invalid/dynamic.mp4?token=synthetic");
+        let mut encrypt_info = stream_row
+            .get("encrypt_info")
+            .and_then(Value::as_object)
+            .cloned()
+            .ok_or("encrypt_info missing")?;
+        encrypt_info.remove("encryption_method");
+        stream_row["encrypt_info"] = Value::String(serde_json::to_string(&encrypt_info)?);
+        rows.push(json!({
+            "main_url":"https://media.example.invalid/broken.mp4",
+            "video_meta":{"definition":"480p","codec_type":"h264","vtype":"dash"},
+            "encrypt_info":{"encrypt":true,"encryption_method":"spade"}
+        }));
+
+        let body = serde_json::to_vec(&json!({"code":0,"data":model}))?;
+        let parsed = core_playback::parse_v103_playback_response(&body, "video-m4-001")?;
+        assert_eq!(parsed.duration_seconds, 64);
+        assert_eq!(
+            parsed.fallback_api,
+            "https://vod.bytedanceapi.com/playback?token=synthetic"
+        );
+        assert_eq!(parsed.streams.len(), 1, "malformed alternate poisoned a valid stream");
+        let stream = &parsed.streams[0];
+        assert!(stream.protected);
+        assert!(stream.dash);
+        assert_eq!(stream.url, "https://media.example.invalid/dynamic.mp4?token=synthetic");
+        assert!(stream.derive_content_key_diagnostic().is_ok());
+        assert!(!is_cenc_manifest_stream(&stream.url, stream.hls, stream.dash));
+        assert!(is_cenc_manifest_stream(
+            "https://media.example.invalid/video.mpd?token=synthetic",
+            false,
+            true
+        ));
+        assert!(is_cenc_manifest_stream("https://media.example.invalid/video.m3u8", false, true));
+
+        let manager = MediaProxyManager::default();
+        let key = stream.derive_content_key_diagnostic()?.aes128_key()?;
+        assert_eq!(manager.register_cenc_key(vec![stream.url.clone()], key), 1);
+        assert!(manager.has_cenc_key_for_url(&stream.url));
+        assert!(!manager.has_cenc_key_for_url(
+            "https://media.example.invalid/video.mpd?token=synthetic"
+        ));
+        Ok(())
+    }
 
     #[test]
     fn ffi_legacy_signer_signs_video_model_route_and_preserves_post_headers()

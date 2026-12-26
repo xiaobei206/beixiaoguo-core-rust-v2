@@ -2879,6 +2879,46 @@ mod tests {
     }
 
     #[test]
+    fn lru_touch_keeps_live_stream_during_sixteen_prefetch_registrations()
+    -> Result<(), Box<dyn std::error::Error>> {
+        use std::sync::atomic::AtomicU64;
+        use std::sync::Arc;
+
+        let manager = MediaProxyManager::default();
+        let timeout_ms = Arc::new(AtomicU64::new(15_000));
+        let transport = Arc::new(crate::host::CallbackRoundTripper::new_native(
+            Arc::clone(&timeout_ms),
+            core_runtime::native_http::NativeHttpConfig::default(),
+        )?);
+        let first = manager
+            .register_stream(
+                "https://media.example.invalid/current.mp4",
+                Arc::clone(&transport),
+                Arc::clone(&timeout_ms),
+            )
+            .map_err(|_| std::io::Error::other("live stream registration failed"))?;
+        let source = MultiStreamMediaSource {
+            registry: Arc::clone(&manager.registry),
+        };
+        for index in 0..16 {
+            let url = format!("https://media.example.invalid/prefetch-{index}.mp4");
+            manager
+                .register_stream(&url, Arc::clone(&transport), Arc::clone(&timeout_ms))
+                .map_err(|_| std::io::Error::other("prefetch stream registration failed"))?;
+            assert!(source.lookup_and_touch(&first.stream_id).is_some());
+        }
+        let registry = lock_unpoison(&manager.registry);
+        assert!(registry.streams.contains_key(&first.stream_id));
+        assert_eq!(
+            registry.lru_order.back().map(String::as_str),
+            Some(first.stream_id.as_str())
+        );
+        drop(registry);
+        manager.close();
+        Ok(())
+    }
+
+    #[test]
     fn cenc_key_cache_supports_multi_quality_backup_and_plaintext() {
         let manager = MediaProxyManager::default();
         assert_eq!(
