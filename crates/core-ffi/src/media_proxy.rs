@@ -401,9 +401,7 @@ impl MediaSource for MultiStreamMediaSource {
         media_id: &str,
         context: &OperationContext,
     ) -> Result<MediaMetadata, RpcError> {
-        let source = self
-            .lookup_and_touch(media_id)
-            .ok_or(RpcError::NotFound)?;
+        let source = self.lookup_and_touch(media_id).ok_or(RpcError::NotFound)?;
         source.metadata(media_id, context)
     }
 
@@ -1940,7 +1938,10 @@ async fn transform_stream_chunk(
         return Ok(bytes);
     }
     if state.lazy_window.is_some() && state.transform.is_none() {
-        return Err(io::Error::new(io::ErrorKind::InvalidData, "lazy CENC window has no transform"));
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "lazy CENC window has no transform",
+        ));
     }
     let Some(transform) = state.transform.as_mut() else {
         return Ok(bytes);
@@ -1969,12 +1970,23 @@ async fn transform_stream_chunk(
     };
     let mut offset = 0usize;
     while offset < writable.len() {
-        let current_pos = state.transform.as_ref().map_or(0, CencStreamTransform::position);
-        let needs_reindex = state.lazy_window.as_ref().is_some_and(|lazy| current_pos >= lazy.window_end);
+        let current_pos = state
+            .transform
+            .as_ref()
+            .map_or(0, CencStreamTransform::position);
+        let needs_reindex = state
+            .lazy_window
+            .as_ref()
+            .is_some_and(|lazy| current_pos >= lazy.window_end);
         if needs_reindex {
             let (source, metadata, context, next_end) = {
-                let lazy = state.lazy_window.as_ref().ok_or_else(|| io::Error::other("lazy window missing"))?;
-                let next_end = lazy.range_end_exclusive.min(current_pos.saturating_add(LAZY_INDEX_WINDOW_BYTES));
+                let lazy = state
+                    .lazy_window
+                    .as_ref()
+                    .ok_or_else(|| io::Error::other("lazy window missing"))?;
+                let next_end = lazy
+                    .range_end_exclusive
+                    .min(current_pos.saturating_add(LAZY_INDEX_WINDOW_BYTES));
                 if next_end <= current_pos {
                     return Err(io::Error::new(io::ErrorKind::InvalidData, "lazy window made no progress"));
                 }
@@ -1987,14 +1999,23 @@ async fn transform_stream_chunk(
             .await
             .map_err(|_| io::Error::other("lazy media index worker failed"))?
             .map_err(|error| match error {
-                RpcError::Cancelled => io::Error::new(io::ErrorKind::Interrupted, "lazy media indexing cancelled"),
+                RpcError::Cancelled => {
+                    io::Error::new(io::ErrorKind::Interrupted, "lazy media indexing cancelled")
+                },
                 _ => {
-                    record_media_stream_error(&state.diagnostics, "stream_range_index_failed", "lazy_window_index_failed");
+                    record_media_stream_error(
+                        &state.diagnostics,
+                        "stream_range_index_failed",
+                        "lazy_window_index_failed",
+                    );
                     io::Error::other("lazy media window indexing failed")
                 }
             })?
             .ok_or_else(|| io::Error::other("lazy media index disappeared"))?;
-            let key = state.lazy_window.as_ref().and_then(|lazy| lazy.source.cenc_key.as_deref());
+            let key = state
+                .lazy_window
+                .as_ref()
+                .and_then(|lazy| lazy.source.cenc_key.as_deref());
             let next_transform = CencStreamTransform::new(next_index, key, current_pos)
                 .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error.to_string()))?;
             state.transform = Some(next_transform);
@@ -2009,7 +2030,10 @@ async fn transform_stream_chunk(
         let step = (writable.len() - offset)
             .min(usize::try_from(window_end.saturating_sub(current_pos)).unwrap_or(usize::MAX));
         if step == 0 {
-            return Err(io::Error::new(io::ErrorKind::InvalidData, "lazy window produced zero-length step"));
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "lazy window produced zero-length step",
+            ));
         }
         let transform = state.transform.as_mut().ok_or_else(|| {
             io::Error::new(io::ErrorKind::InvalidData, "lazy window transform missing")

@@ -825,7 +825,10 @@ impl<'a, P: PlaybackProfile> PlaybackResolver<'a, P> {
                         continue;
                     }
                     return (
-                        RouteOutcome { candidate: None, failure: Some(failure(kind, Some(route), "request", 0)) },
+                        RouteOutcome {
+                            candidate: None,
+                            failure: Some(failure(kind, Some(route), "request", 0)),
+                        },
                         diagnostics,
                     );
                 }
