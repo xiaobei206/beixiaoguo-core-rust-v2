@@ -1,0 +1,31 @@
+name: Update Release Notes
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/release-notes/*.md"
+
+permissions:
+  contents: write
+
+jobs:
+  update-release-notes:
+    name: Publish changed release notes
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Update corresponding GitHub Release body
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          git diff-tree --no-commit-id --name-only -r "$GITHUB_SHA" |
+          while IFS= read -r note; do
+            [[ "$note" == .github/release-notes/*.md ]] || continue
+            tag="$(basename "$note" .md)"
+            gh release view "$tag" >/dev/null
+            gh release edit "$tag" --notes-file "$note"
+            echo "Updated release notes for $tag"
+          done
