@@ -54,6 +54,8 @@ MP4 元数据解析、CENC 分块解密、HTTP Range 与随机 Seek 必须正确
 ## 8. FFI / RPC
 控制面采用 UTF-8 JSON 与稳定错误码。所有返回堆字符串只由 bxg_free_string 释放。数据面使用受控句柄/回调或本地 HTTP Range，不跨 ABI 拷贝整片媒体。C ABI/JNI 不允许 panic 穿越边界；ABI 主版本与业务版本分离。实际动态库更新切换及崩溃回退由宿主执行，Core 只校验并提供待更新状态。
 
+ResolvePlayback cancellation contract: cancellation before dispatch is returned as the normal API-error envelope (`ok: false`, `error.code: "canceled"`); cancellation after the request has started is returned as an outer success envelope containing `result.success: false` and `result.failure.kind: "Canceled"`. SDK callers must treat both forms as cancellation rather than as successful playback resolution.
+
 ## 9. Rust lint 与 panic
 Workspace unsafe_code = deny；仅 core-ffi 必要位置可通过局部 #[allow(unsafe_code)] 例外，且必须有安全不变量注释及测试。Release 显式 panic = unwind，FFI 入口 catch_unwind 并处理 poisoned 状态。不可恢复的内存破坏或进程中止不能被 catch_unwind 修复。
 
