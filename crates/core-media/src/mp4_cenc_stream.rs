@@ -3859,7 +3859,7 @@ mod tests {
     }
 
     #[test]
-    fn supports_saiz_saio_without_senc_masks_moof_pssh_and_allows_non_seig_groups() {
+    fn supports_multi_trun_multi_offset_saio_without_senc_masks_moof_pssh_and_allows_non_seig_groups() {
         let (ciphertext, encryption) = encrypted_sample();
         let mut stbl_payload = stsd();
         stbl_payload.extend_from_slice(&full_box(b"sgpd", 0, b"roll\\0\\0\\0\\0"));
@@ -3884,34 +3884,47 @@ mod tests {
         }
         let saiz = {
             let mut payload = vec![aux_bytes.len() as u8];
-            payload.extend_from_slice(&1u32.to_be_bytes());
+            payload.extend_from_slice(&2u32.to_be_bytes());
             full_box(b"saiz", 0, &payload)
         };
-        let make_saio = |offset: u32| {
-            let mut payload = 1u32.to_be_bytes().to_vec();
-            payload.extend_from_slice(&offset.to_be_bytes());
+        let make_saio = |offsets: &[u32]| {
+            let mut payload = (offsets.len() as u32).to_be_bytes().to_vec();
+            for offset in offsets {
+                payload.extend_from_slice(&offset.to_be_bytes());
+            }
             full_box(b"saio", 0, &payload)
         };
         let tfhd = full_box(b"tfhd", 0x020000, &1u32.to_be_bytes());
         let moof_pssh = box_bytes(b"pssh", &[0, 0, 0, 0]);
-        let build_moof = |data_offset: i32, aux_offset: u32| {
-            let mut trun_payload = 1u32.to_be_bytes().to_vec();
-            trun_payload.extend_from_slice(&data_offset.to_be_bytes());
-            trun_payload.extend_from_slice(&(ciphertext.len() as u32).to_be_bytes());
-            let trun = full_box(b"trun", 0x000201, &trun_payload);
+        let build_moof = |data_offsets: [i32; 2], aux_offsets: [u32; 2]| {
+            let make_trun = |data_offset: i32| {
+                let mut trun_payload = 1u32.to_be_bytes().to_vec();
+                trun_payload.extend_from_slice(&data_offset.to_be_bytes());
+                trun_payload.extend_from_slice(&(ciphertext.len() as u32).to_be_bytes());
+                full_box(b"trun", 0x000201, &trun_payload)
+            };
             let mut traf_payload = tfhd.clone();
-            traf_payload.extend_from_slice(&trun);
+            traf_payload.extend_from_slice(&make_trun(data_offsets[0]));
+            traf_payload.extend_from_slice(&make_trun(data_offsets[1]));
             traf_payload.extend_from_slice(&saiz);
-            traf_payload.extend_from_slice(&make_saio(aux_offset));
+            traf_payload.extend_from_slice(&make_saio(&aux_offsets));
             let mut moof_payload = moof_pssh.clone();
             moof_payload.extend_from_slice(&box_bytes(b"traf", &traf_payload));
             box_bytes(b"moof", &moof_payload)
         };
-        let dummy = build_moof(0, 0);
-        let aux_offset = u32::try_from(dummy.len() + 8).unwrap();
-        let data_offset = i32::try_from(dummy.len() + 8 + aux_bytes.len()).unwrap();
-        let moof = build_moof(data_offset, aux_offset);
-        let mut mdat_payload = aux_bytes;
+        let dummy = build_moof([0, 0], [0, 0]);
+        let aux_offset_1 = u32::try_from(dummy.len() + 8).unwrap();
+        let aux_offset_2 = aux_offset_1 + u32::try_from(aux_bytes.len()).unwrap();
+        let first_data_offset =
+            i32::try_from(dummy.len() + 8 + 2 * aux_bytes.len()).unwrap();
+        let second_data_offset = first_data_offset + i32::try_from(ciphertext.len()).unwrap();
+        let moof = build_moof(
+            [first_data_offset, second_data_offset],
+            [aux_offset_1, aux_offset_2],
+        );
+        let mut mdat_payload = aux_bytes.clone();
+        mdat_payload.extend_from_slice(&aux_bytes);
+        mdat_payload.extend_from_slice(&ciphertext);
         mdat_payload.extend_from_slice(&ciphertext);
         let mut file = moov;
         file.extend_from_slice(&moof);
@@ -3921,8 +3934,15 @@ mod tests {
         let mut reader = CencMp4Reader::from_index(Cursor::new(file.clone()), index, &KEY);
         let mut output = Vec::new();
         reader.read_to_end(&mut output).unwrap();
-        let sample_offset = file.len() - ciphertext.len();
-        assert_eq!(&output[sample_offset..], PLAIN);
+        let sample_offset = file.len() - 2 * ciphertext.len();
+        assert_eq!(
+            &output[sample_offset..sample_offset + ciphertext.len()],
+            PLAIN
+        );
+        assert_eq!(
+            &output[sample_offset + ciphertext.len()..],
+            PLAIN
+        );
         assert!(!output.windows(4).any(|value| value == b"pssh"));
         assert!(!output.windows(4).any(|value| value == b"saiz"));
         assert!(!output.windows(4).any(|value| value == b"saio"));
