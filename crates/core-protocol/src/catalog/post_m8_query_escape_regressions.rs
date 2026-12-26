@@ -68,4 +68,28 @@ mod post_m8_query_escape_regressions {
     }
 
 
+    #[test]
+    fn discover_accepts_stringified_cell_level_video_detail()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let cell_detail = json!({
+            "video_detail_list": [{
+                "series_id_str": "123458",
+                "series_title": "Cell Detail Card",
+                "episode_cnt": 5
+            }]
+        });
+        let cells = json!([{ "video_detail": serde_json::to_string(&cell_detail)? }]);
+        let mut aggregate = 0;
+        preflight_discover_cells(Some(&cells), 0, &mut aggregate)?;
+        assert_eq!(aggregate, 2);
+
+        let mut items = Vec::new();
+        let mut nodes = 0;
+        parse_discover_cells(Some(&cells), &mut items, 0, &mut nodes)?;
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0].title, "Cell Detail Card");
+        Ok(())
+    }
+
+
 }
