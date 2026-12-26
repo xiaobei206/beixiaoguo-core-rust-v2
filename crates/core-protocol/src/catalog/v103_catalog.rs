@@ -577,6 +577,7 @@ impl V103CatalogProtocol {
         }
         let mut next_seen = options.seen.clone();
         let mut items = Vec::with_capacity(checked.items.len());
+        let base_position = options.offset.max(options.seen.len());
         for mut item in checked.items {
             let id = if item.series_id.is_empty() {
                 item.actor_id.clone()
@@ -586,7 +587,6 @@ impl V103CatalogProtocol {
             if !seen_set.insert(id.clone()) {
                 continue;
             }
-            let base_position = options.offset.max(options.seen.len());
             item.position = base_position
                 .saturating_add(items.len())
                 .saturating_add(1);

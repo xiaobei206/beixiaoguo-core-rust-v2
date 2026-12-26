@@ -3978,11 +3978,11 @@ mod reported_p2_regressions {
         let mut body: Value = serde_json::from_slice(include_bytes!(
             "../../../../fixtures/m3/category_landing_response.json"
         ))?;
-        body["data"]["category"]["description"] = json!("first line\\nsecond line");
+        body["data"]["category"]["description"] = json!("first line\nsecond line");
 
         let (landing, _) = V103CatalogProtocol::default()
             .parse_category_landing_response(200, &serde_json::to_vec(&body)?)?;
-        assert_eq!(landing.description, "first line\\nsecond line");
+        assert_eq!(landing.description, "first line\nsecond line");
         Ok(())
     }
 }
