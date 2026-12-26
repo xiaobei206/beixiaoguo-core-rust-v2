@@ -1616,6 +1616,19 @@ fn preflight_discover_cells(
                 }
             }
         }
+        if let Some(detail_value) = discover_video_detail(cell.get("video_detail"))? {
+            if let Some(detail) = detail_value.as_deref().and_then(Value::as_object) {
+                let entries = discover_array_objects(
+                    detail.get("video_detail_list"),
+                    "catalog.discover.cell_cards",
+                )?;
+                discover_add_aggregate(
+                    aggregate,
+                    entries.len(),
+                    "catalog.discover.aggregate_cell_cards",
+                )?;
+            }
+        }
         preflight_discover_cells(cell.get("cell_data"), depth + 1, aggregate)?;
     }
     Ok(())
@@ -1644,17 +1657,16 @@ fn parse_discover_cells(
         for video in videos {
             append_discover_video(video, output)?;
         }
-        if let Some(raw_detail) = cell.get("video_detail") {
-            if !raw_detail.is_null() {
-                let detail = raw_detail
-                    .as_object()
-                    .ok_or_else(|| protocol("catalog.discover.cell_video_detail"))?;
-                for card in discover_array_objects(
-                    detail.get("video_detail_list"),
-                    "catalog.discover.cell_cards",
-                )? {
-                    append_discover_card(card, output)?;
-                }
+        if let Some(detail_value) = discover_video_detail(cell.get("video_detail"))? {
+            let detail = detail_value
+                .as_deref()
+                .and_then(Value::as_object)
+                .ok_or_else(|| protocol("catalog.discover.cell_video_detail"))?;
+            for card in discover_array_objects(
+                detail.get("video_detail_list"),
+                "catalog.discover.cell_cards",
+            )? {
+                append_discover_card(card, output)?;
             }
         }
         let books = object_list_limited(
