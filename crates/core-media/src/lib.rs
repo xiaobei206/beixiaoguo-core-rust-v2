@@ -234,6 +234,12 @@ impl CencCipher {
         validate_counter_range(self.initial_counter, offset, len)
     }
 
+    /// Validates an IV range without expanding an AES-128 key schedule.
+    pub fn validate_iv_range(iv: &[u8], offset: u64, len: u64) -> Result<(), MediaError> {
+        let initial_counter = normalize_iv(iv)?;
+        validate_counter_range(initial_counter, offset, len)
+    }
+
     /// XORs the CTR keystream beginning at any sample-relative byte offset.
     pub fn apply_at(&self, offset: u64, bytes: &mut [u8]) -> Result<(), MediaError> {
         apply_ctr_blocks(&self.cipher, self.initial_counter, offset, bytes)
