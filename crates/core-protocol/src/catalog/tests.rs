@@ -1617,7 +1617,7 @@ fn preflight_discover_cells(
             }
         }
         if let Some(detail_value) = discover_video_detail(cell.get("video_detail"))? {
-            if let Some(detail) = detail_value.as_deref().and_then(Value::as_object) {
+            if let Some(detail) = detail_value.as_ref().as_object() {
                 let entries = discover_array_objects(
                     detail.get("video_detail_list"),
                     "catalog.discover.cell_cards",
@@ -1659,8 +1659,8 @@ fn parse_discover_cells(
         }
         if let Some(detail_value) = discover_video_detail(cell.get("video_detail"))? {
             let detail = detail_value
-                .as_deref()
-                .and_then(Value::as_object)
+                .as_ref()
+                .as_object()
                 .ok_or_else(|| protocol("catalog.discover.cell_video_detail"))?;
             for card in discover_array_objects(
                 detail.get("video_detail_list"),
