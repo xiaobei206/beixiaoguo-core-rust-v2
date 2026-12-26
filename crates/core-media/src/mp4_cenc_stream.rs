@@ -2944,6 +2944,34 @@ mod tests {
         }
     }
 
+    struct SeekRecordingReader {
+        inner: Cursor<Vec<u8>>,
+        seek_starts: Arc<std::sync::Mutex<Vec<u64>>>,
+    }
+
+    impl Read for SeekRecordingReader {
+        fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
+            self.inner.read(buffer)
+        }
+    }
+
+    impl Seek for SeekRecordingReader {
+        fn seek(&mut self, position: SeekFrom) -> std::io::Result<u64> {
+            let start = match position {
+                SeekFrom::Start(offset) => Some(offset),
+                _ => None,
+            };
+            let result = self.inner.seek(position)?;
+            if let Some(offset) = start {
+                self.seek_starts
+                    .lock()
+                    .map_err(|_| std::io::Error::other("seek trace lock poisoned"))?
+                    .push(offset);
+            }
+            Ok(result)
+        }
+    }
+
     fn box_bytes(kind: &[u8; 4], payload: &[u8]) -> Vec<u8> {
         let mut result = Vec::with_capacity(payload.len() + 8);
         result.extend_from_slice(&u32::try_from(payload.len() + 8).unwrap().to_be_bytes());
@@ -3480,6 +3508,115 @@ mod tests {
             "range indexing read {} bytes from the media source",
             range_bytes.load(Ordering::Relaxed)
         );
+        Ok(())
+    }
+
+    #[test]
+    fn sidx_lazy_seek_skips_middle_fragments_and_can_seek_back() -> Result<(), Box<dyn std::error::Error>> {
+        let (ciphertext, encryption) = encrypted_sample();
+
+        let stbl = box_bytes(b"stbl", &stsd());
+        let minf = box_bytes(b"minf", &stbl);
+        let mdia = box_bytes(b"mdia", &minf);
+        let mut trak_payload = tkhd();
+        trak_payload.extend_from_slice(&mdia);
+        let trak = box_bytes(b"trak", &trak_payload);
+
+        let mut trex_payload = 1u32.to_be_bytes().to_vec();
+        trex_payload.extend_from_slice(&1u32.to_be_bytes());
+        trex_payload.extend_from_slice(&0u32.to_be_bytes());
+        trex_payload.extend_from_slice(&0u32.to_be_bytes());
+        trex_payload.extend_from_slice(&0u32.to_be_bytes());
+        let mvex = box_bytes(b"mvex", &full_box(b"trex", 0, &trex_payload));
+        let mut moov_payload = trak;
+        moov_payload.extend_from_slice(&mvex);
+        let moov = box_bytes(b"moov", &moov_payload);
+
+        let tfhd = full_box(b"tfhd", 0x020000, &1u32.to_be_bytes());
+        let make_moof = |data_offset: i32| {
+            let mut trun_payload = 1u32.to_be_bytes().to_vec();
+            trun_payload.extend_from_slice(&data_offset.to_be_bytes());
+            trun_payload.extend_from_slice(&(ciphertext.len() as u32).to_be_bytes());
+            let trun = full_box(b"trun", 0x000201, &trun_payload);
+            let mut traf_payload = tfhd.clone();
+            traf_payload.extend_from_slice(&trun);
+            traf_payload.extend_from_slice(&senc(&encryption));
+            box_bytes(b"moof", &box_bytes(b"traf", &traf_payload))
+        };
+        let seed_moof = make_moof(0);
+        let data_offset = i32::try_from(seed_moof.len() + 8)?;
+        let moof = make_moof(data_offset);
+        let mdat = box_bytes(b"mdat", &ciphertext);
+        let segment_size = u32::try_from(
+            moof.len()
+                .checked_add(mdat.len())
+                .ok_or_else(|| std::io::Error::other("segment size overflow"))?,
+        )?;
+
+        let mut sidx_payload = vec![0, 0, 0, 0];
+        sidx_payload.extend_from_slice(&1u32.to_be_bytes());
+        sidx_payload.extend_from_slice(&1000u32.to_be_bytes());
+        sidx_payload.extend_from_slice(&0u32.to_be_bytes());
+        sidx_payload.extend_from_slice(&0u32.to_be_bytes());
+        sidx_payload.extend_from_slice(&0u16.to_be_bytes());
+        sidx_payload.extend_from_slice(&3u16.to_be_bytes());
+        for _ in 0..3 {
+            sidx_payload.extend_from_slice(&segment_size.to_be_bytes());
+            sidx_payload.extend_from_slice(&1000u32.to_be_bytes());
+            sidx_payload.extend_from_slice(&[0, 0, 0, 0]);
+        }
+        let sidx = box_bytes(b"sidx", &sidx_payload);
+
+        let mut file = box_bytes(b"pssh", &[0, 0, 0, 0]);
+        file.extend_from_slice(&moov);
+        file.extend_from_slice(&sidx);
+        let first_moof_offset = file.len();
+        let mut sample_offsets = Vec::new();
+        let mut moof_offsets = Vec::new();
+        for _ in 0..3 {
+            moof_offsets.push(file.len() as u64);
+            file.extend_from_slice(&moof);
+            sample_offsets.push(file.len() as u64 + 8);
+            file.extend_from_slice(&mdat);
+        }
+        assert_eq!(file.len(), first_moof_offset + segment_size as usize * 3);
+
+        let index = CencMp4Index::build_lazy(Cursor::new(file.clone()))?;
+        assert!(index.is_lazy());
+        let seek_starts = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let mut source = SeekRecordingReader {
+            inner: Cursor::new(file.clone()),
+            seek_starts: Arc::clone(&seek_starts),
+        };
+        let tail_offset = sample_offsets[2];
+        let tail_snapshot = index.index_for_range(
+            &mut source,
+            tail_offset..tail_offset + ciphertext.len() as u64,
+        )?;
+        assert_eq!(tail_snapshot.encrypted_sample_count(), 1);
+        assert!(
+            !seek_starts
+                .lock()
+                .map_err(|_| std::io::Error::other("seek trace lock poisoned"))?
+                .contains(&moof_offsets[1]),
+            "tail seek must not read the middle moof"
+        );
+
+        for sample_offset in [sample_offsets[2], sample_offsets[0]] {
+            let snapshot = index.index_for_range(
+                &mut source,
+                sample_offset..sample_offset + ciphertext.len() as u64,
+            )?;
+            assert_eq!(snapshot.encrypted_sample_count(), 1);
+            let mut transform = CencStreamTransform::new(
+                Arc::new(snapshot),
+                Some(&KEY),
+                sample_offset,
+            )?;
+            let mut actual = file[sample_offset as usize..sample_offset as usize + ciphertext.len()].to_vec();
+            transform.transform_chunk(&mut actual)?;
+            assert_eq!(actual.as_slice(), PLAIN);
+        }
         Ok(())
     }
 
