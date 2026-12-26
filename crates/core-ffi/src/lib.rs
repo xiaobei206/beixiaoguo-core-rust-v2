@@ -1302,18 +1302,28 @@ fn error_value(error: ApiError) -> Value {
 }
 
 fn ascii_json(source: &str) -> String {
-    let mut output = String::with_capacity(source.len());
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    if source.is_ascii() {
+        return source.to_owned();
+    }
+    let mut output = String::with_capacity(source.len().saturating_add(source.len() / 4));
     for ch in source.chars() {
         if ch.is_ascii() {
             output.push(ch);
         } else {
             let mut encoded = [0_u16; 2];
-            for unit in ch.encode_utf16(&mut encoded).iter() {
-                output.push_str(&format!("\\u{unit:04x}"));
+            for &unit in ch.encode_utf16(&mut encoded).iter() {
+                output.push('\\');
+                output.push('u');
+                output.push(char::from(HEX[usize::from((unit >> 12) & 0x0f)]));
+                output.push(char::from(HEX[usize::from((unit >> 8) & 0x0f)]));
+                output.push(char::from(HEX[usize::from((unit >> 4) & 0x0f)]));
+                output.push(char::from(HEX[usize::from(unit & 0x0f)]));
             }
         }
     }
     output
+}
 }
 
 fn response_json(value: Value) -> String {
