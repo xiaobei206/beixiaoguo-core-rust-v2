@@ -76,6 +76,7 @@ const MEDIA_ID: &str = "stream";
 const MAX_URL_BYTES: usize = 8192;
 const MAX_MEDIA_BYTES: u64 = 64 * 1024 * 1024 * 1024;
 const RANGE_CHUNK_BYTES: usize = 512 * 1024;
+const MIN_METADATA_FETCH_BYTES: u64 = 16 * 1024;
 const PROXY_IO_CHUNK_BYTES: usize = 256 * 1024;
 const PROXY_WORKER_COUNT: usize = 16;
 const MAX_ACTIVE_PROXY_STREAMS: usize = 16;
@@ -83,6 +84,7 @@ const MAX_HEAD_BODY_BYTES: usize = 4096;
 const MAX_TIMEOUT_MS: u64 = 300_000;
 const MAX_CACHED_CENC_KEYS: usize = 128;
 const MAX_METADATA_RANGE_CACHE_BYTES: usize = 2 * 1024 * 1024;
+// Independent from request/header timeout: slow media origins have a separate 30-second chunk-idle budget.
 const STREAM_CHUNK_IDLE_TIMEOUT_MS: u64 = 30_000;
 
 #[derive(Default)]
@@ -226,6 +228,12 @@ impl RangeCache {
             self.order.push_back(key);
         }
         Some(output)
+    }
+
+    fn starts_with_iso_bmff_magic(&self) -> bool {
+        self.entries
+            .iter()
+            .any(|(&(start, _), bytes)| start == 0 && looks_like_iso_bmff_prefix(bytes))
     }
 
     fn insert(&mut self, start: u64, end: u64, value: Vec<u8>) {
@@ -960,6 +968,17 @@ struct HostMediaSource {
     range_cache: Arc<Mutex<RangeCache>>,
 }
 
+fn looks_like_iso_bmff_prefix(bytes: &[u8]) -> bool {
+    if bytes.len() < 8 {
+        return false;
+    }
+    let size32 = u32::from_be_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]);
+    if !(size32 >= 8 || (size32 == 1 && bytes.len() >= 16)) {
+        return false;
+    }
+    matches!(&bytes[4..8], b"ftyp" | b"styp" | b"moov" | b"pssh" | b"moof")
+}
+
 fn is_mp4_media(metadata: &CachedMediaMetadata) -> bool {
     let content_type = metadata.content_type.split(';').next().unwrap_or("").trim();
     content_type.eq_ignore_ascii_case("video/mp4")
@@ -974,6 +993,10 @@ fn is_mp4_media(metadata: &CachedMediaMetadata) -> bool {
 }
 
 impl HostMediaSource {
+    fn is_mp4_media(&self, metadata: &CachedMediaMetadata) -> bool {
+        is_mp4_media(metadata) || lock_unpoison(&self.range_cache).starts_with_iso_bmff_magic()
+    }
+
     fn probe_metadata_with_prefetch(
         &self,
         context: &OperationContext,
@@ -1218,7 +1241,7 @@ impl HostMediaSource {
         if metadata.cenc_index.is_some() || metadata.index_probed {
             return Ok(metadata);
         }
-        if !has_cenc_key && !is_mp4_media(&metadata) {
+        if !has_cenc_key && !self.is_mp4_media(&metadata) {
             metadata.index_probed = true;
             *lock_unpoison(&self.cached) = Some(metadata.clone());
             return Ok(metadata);
@@ -1353,7 +1376,7 @@ impl MediaSource for HostMediaSource {
         context: &OperationContext,
     ) -> Result<MediaMetadata, RpcError> {
         let metadata = self.probe_metadata_with_prefetch(context)?;
-        let normalize_to_mp4 = self.cenc_key.is_some() || is_mp4_media(&metadata);
+        let normalize_to_mp4 = self.cenc_key.is_some() || self.is_mp4_media(&metadata);
         Ok(MediaMetadata {
             length: metadata.length,
             content_type: normalize_metadata_content_type(metadata.content_type, normalize_to_mp4),
@@ -1380,7 +1403,7 @@ impl MediaSource for HostMediaSource {
             diagnostics: Arc::clone(&self.diagnostics),
             cache_writes: false,
         };
-        let is_mp4 = is_mp4_media(&metadata);
+        let is_mp4 = self.is_mp4_media(&metadata);
         let (reader, content_type) = match (self.cenc_key.as_ref(), metadata.cenc_index) {
             (Some(key), Some(index)) => {
                 let index = index
@@ -1558,7 +1581,7 @@ impl MediaSource for HostMediaSource {
                     );
                     return Err(RpcError::InvalidRequest);
                 }
-            } else if is_mp4_media(&metadata) {
+            } else if source.is_mp4_media(&metadata) {
                 record_media_stream_error(
                     &source.diagnostics,
                     "stream_rejected",
@@ -2007,6 +2030,14 @@ impl<R: Read + Seek> Seek for ProxyMediaReader<R> {
     }
 }
 
+struct CancelOnDrop(CancellationToken);
+
+impl Drop for CancelOnDrop {
+    fn drop(&mut self) {
+        self.0.cancel();
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 fn exchange_following_https_redirects(
     transport: &super::ClientTransport,
@@ -2048,6 +2079,7 @@ fn exchange_following_https_redirects(
         let response = if let Ok(runtime) = core_runtime::native_http::shared_runtime() {
             let combined = CancellationToken::default();
             let stop_watcher = CancellationToken::default();
+            let _stop_guard = CancelOnDrop(stop_watcher.clone());
             let combined_for_watcher = combined.clone();
             let request_cancel = cancellation.clone();
             let stream_cancel_watch = stream_cancel.clone();
@@ -2059,9 +2091,7 @@ fn exchange_following_https_redirects(
                     _ = stop_watch.cancelled() => {}
                 }
             });
-            let result = transport.round_trip_media(&request, &combined, deadline, limits);
-            stop_watcher.cancel();
-            result
+            transport.round_trip_media(&request, &combined, deadline, limits)
         } else {
             transport.round_trip_media(&request, cancellation, deadline, limits)
         }
@@ -2119,8 +2149,11 @@ fn resolve_https_redirect(current_url: &str, location: &str) -> Option<String> {
         return None;
     }
 
-    let resolved = if location.starts_with("https://") {
-        location.to_owned()
+    let resolved = if location
+        .get(..8)
+        .is_some_and(|scheme| scheme.eq_ignore_ascii_case("https://"))
+    {
+        format!("https://{}", location.get(8..).unwrap_or_default())
     } else if let Some(rest) = location.strip_prefix("//") {
         format!("https://{rest}")
     } else {
@@ -2239,11 +2272,31 @@ impl HostRangeReader {
             let gap_end_offset = offset - 1;
             let gap_start = start + gap_start_offset as u64;
             let gap_end = start + gap_end_offset as u64;
-            let gap = self.fetch_uncached(gap_start, gap_end)?;
+            let gap_len = gap_end_offset - gap_start_offset + 1;
+            // Coalesce tiny trailing box-header reads into a bounded fetch. Nearby
+            // fMP4 metadata can then reuse the range cache rather than issue more tiny GETs.
+            let fetch_end = if self.cache_writes
+                && gap_end_offset + 1 == covered.len()
+                && (gap_len as u64) < MIN_METADATA_FETCH_BYTES
+            {
+                gap_start
+                    .saturating_add(MIN_METADATA_FETCH_BYTES - 1)
+                    .min(self.length.saturating_sub(1))
+                    .min(gap_start.saturating_add(RANGE_CHUNK_BYTES as u64 - 1))
+            } else {
+                gap_end
+            };
+            let fetched = self.fetch_uncached(gap_start, fetch_end)?;
             let destination = &mut output[gap_start_offset..=gap_end_offset];
-            destination.copy_from_slice(&gap);
+            let slice = fetched.get(..gap_len).ok_or_else(|| {
+                io::Error::new(
+                    io::ErrorKind::UnexpectedEof,
+                    "upstream media range was truncated",
+                )
+            })?;
+            destination.copy_from_slice(slice);
             if self.cache_writes {
-                lock_unpoison(&self.range_cache).insert(gap_start, gap_end, gap);
+                lock_unpoison(&self.range_cache).insert(gap_start, fetch_end, fetched);
             }
         }
         Ok(output)
@@ -2439,10 +2492,51 @@ fn parse_content_range(value: Option<&str>) -> Result<(u64, u64, u64), RpcError>
     Ok((start, end, total))
 }
 
+fn is_ssrf_blocked_ip(ip: IpAddr) -> bool {
+    match ip {
+        IpAddr::V4(address) => {
+            let [first, second, third, _] = address.octets();
+            address.is_private()
+                || address.is_loopback()
+                || address.is_link_local()
+                || address.is_broadcast()
+                || address.is_multicast()
+                || address.is_unspecified()
+                || first == 0
+                || first >= 224
+                || (first == 100 && (64..=127).contains(&second))
+                || (first == 192 && second == 0 && (third == 0 || third == 2))
+                || (first == 198 && (second == 18 || second == 19))
+                || (first == 198 && second == 51 && third == 100)
+                || (first == 203 && second == 0 && third == 113)
+        }
+        IpAddr::V6(address) => {
+            let segments = address.segments();
+            if segments[..5].iter().all(|segment| *segment == 0) && segments[5] == 0xffff {
+                let octets = address.octets();
+                return is_ssrf_blocked_ip(IpAddr::V4(std::net::Ipv4Addr::new(
+                    octets[12], octets[13], octets[14], octets[15],
+                )));
+            }
+            (segments[0] & 0xe000) != 0x2000
+                || address.is_loopback()
+                || address.is_unspecified()
+                || address.is_multicast()
+                || (segments[0] & 0xfe00) == 0xfc00
+                || (segments[0] & 0xffc0) == 0xfe80
+                || (segments[0] == 0x2001 && segments[1] == 0x0db8)
+                || (segments[0] == 0x2001 && segments[1] == 0x0000)
+                || segments[0] == 0x2002
+        }
+    }
+}
+
 fn valid_upstream_https_url(url: &str) -> bool {
     if url.len() < 9
         || url.len() > MAX_URL_BYTES
-        || !url.starts_with("https://")
+        || !url
+            .get(..8)
+            .is_some_and(|scheme| scheme.eq_ignore_ascii_case("https://"))
         || url
             .bytes()
             .any(|byte| byte <= 0x20 || byte == 0x7f || byte == b'\\' || byte == b'#')
@@ -2488,10 +2582,30 @@ fn valid_upstream_https_url(url: &str) -> bool {
     {
         return false;
     }
-    if host.parse::<IpAddr>().is_ok() {
-        return true;
+    if let Ok(ip) = host.parse::<IpAddr>() {
+        return !is_ssrf_blocked_ip(ip);
     }
-    host.split('.').all(|label| {
+    let host = host.strip_suffix('.').unwrap_or(host);
+    let labels = host.split('.').collect::<Vec<_>>();
+    if labels.len() < 2 {
+        return false;
+    }
+    let Some(tld) = labels.last() else {
+        return false;
+    };
+    let hex_tld = tld.len() > 2
+        && tld
+            .get(..2)
+            .is_some_and(|prefix| prefix.eq_ignore_ascii_case("0x"))
+        && tld[2..].bytes().all(|byte| byte.is_ascii_hexdigit());
+    if tld.eq_ignore_ascii_case("localhost")
+        || tld.eq_ignore_ascii_case("local")
+        || tld.bytes().all(|byte| byte.is_ascii_digit())
+        || hex_tld
+    {
+        return false;
+    }
+    labels.iter().all(|label| {
         !label.is_empty()
             && label.len() <= 63
             && label.as_bytes()[0].is_ascii_alphanumeric()
@@ -2506,8 +2620,9 @@ fn valid_upstream_https_url(url: &str) -> bool {
 #[allow(clippy::unwrap_used)]
 mod tests {
     use super::{
-        CachedMediaMetadata, MediaProxyError, MediaProxyManager, is_mp4_media,
-        normalize_metadata_content_type, parse_content_range, single_reqwest_header,
+        CachedMediaMetadata, MediaProxyError, MediaProxyManager, RangeCache, is_mp4_media,
+        looks_like_iso_bmff_prefix, normalize_metadata_content_type, parse_content_range,
+        single_reqwest_header,
         valid_upstream_https_url,
     };
     use reqwest::header::{HeaderMap, HeaderValue};
@@ -2518,7 +2633,22 @@ mod tests {
         assert!(valid_upstream_https_url(
             "https://media.example.invalid/path.mp4?token=synthetic"
         ));
-        assert!(valid_upstream_https_url("https://[2001:db8::1]:443/media"));
+        assert!(valid_upstream_https_url("HTTPS://media.example.invalid:443/media"));
+        assert!(valid_upstream_https_url("https://[2606:4700:4700::1111]:443/media"));
+        assert!(!valid_upstream_https_url("https://[2001:db8::1]:443/media"));
+        for blocked in [
+            "https://127.0.0.1/",
+            "https://[::1]/",
+            "https://169.254.169.254/",
+            "https://10.0.0.1/",
+            "https://localhost/",
+            "https://media.local/",
+            "https://0177.0.0.1/",
+            "https://2130706433/",
+            "https://0x7f000001/",
+        ] {
+            assert!(!valid_upstream_https_url(blocked), "{blocked}");
+        }
         for invalid in [
             "http://media.example.invalid/path.mp4",
             "***media.example.invalid/video",
@@ -2529,6 +2659,18 @@ mod tests {
         ] {
             assert!(!valid_upstream_https_url(invalid), "{invalid}");
         }
+    }
+
+    #[test]
+    fn iso_bmff_magic_detects_mp4_without_extension_or_mime() {
+        let mut bytes = vec![0, 0, 0, 24, b'f', b't', b'y', b'p'];
+        bytes.extend_from_slice(b"isom0000");
+        assert!(looks_like_iso_bmff_prefix(&bytes));
+        assert!(!looks_like_iso_bmff_prefix(&[0, 0, 0, 4, b'f', b't', b'y', b'p']));
+
+        let mut cache = RangeCache::default();
+        cache.insert(0, bytes.len() as u64 - 1, bytes);
+        assert!(cache.starts_with_iso_bmff_magic());
     }
 
     #[test]

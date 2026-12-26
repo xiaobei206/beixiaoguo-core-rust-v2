@@ -9,7 +9,7 @@ description = "Bounded MP4 metadata parsing and streaming CENC byte-range decryp
 
 [dependencies]
 aes.workspace = true
-zeroize = "=1.9.2"
+zeroize.workspace = true
 
 [lints]
 workspace = true

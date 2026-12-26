@@ -55,7 +55,7 @@ MP4 元数据解析、CENC 分块解密、HTTP Range 与随机 Seek 必须正确
 控制面采用 UTF-8 JSON 与稳定错误码。所有返回堆字符串只由 bxg_free_string 释放。数据面使用受控句柄/回调或本地 HTTP Range，不跨 ABI 拷贝整片媒体。C ABI/JNI 不允许 panic 穿越边界；ABI 主版本与业务版本分离。实际动态库更新切换及崩溃回退由宿主执行，Core 只校验并提供待更新状态。
 
 ## 9. Rust lint 与 panic
-Workspace unsafe_code = deny；仅 core-ffi 必要位置可通过局部 #[expect(unsafe_code, reason = "...")] 例外，且必须有安全不变量注释及测试。Release 显式 panic = unwind，FFI 入口 catch_unwind 并处理 poisoned 状态。不可恢复的内存破坏或进程中止不能被 catch_unwind 修复。
+Workspace unsafe_code = deny；仅 core-ffi 必要位置可通过局部 #[allow(unsafe_code)] 例外，且必须有安全不变量注释及测试。Release 显式 panic = unwind，FFI 入口 catch_unwind 并处理 poisoned 状态。不可恢复的内存破坏或进程中止不能被 catch_unwind 修复。
 
 ## 10. 防止过度设计
 无证据不引入微服务、DB server、消息总线、泛化插件系统、复杂 DI、全域事件框架、整片媒体缓存、所有播放路线并行尝试或客户端 UI。

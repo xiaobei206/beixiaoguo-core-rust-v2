@@ -1782,6 +1782,10 @@ impl<T: ManagedRoundTripper> CoreRuntime<T> {
         self.resolved_config
     }
 
+    pub fn shared_active_requests(&self) -> Arc<std::sync::atomic::AtomicUsize> {
+        self.http.shared_active_requests()
+    }
+
     /// Updates the live HTTP timeout without reconstructing the runtime.
     pub fn set_request_timeout_ms(&self, timeout_ms: u64) -> Result<(), CoreError> {
         self.http.set_request_timeout_ms(timeout_ms)

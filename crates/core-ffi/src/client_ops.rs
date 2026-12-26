@@ -969,11 +969,10 @@ impl Client {
         }
 
         let heartbeat_due = allow_heartbeat
+            && was_registered
             && (force
-                || (was_registered
-                    && (profile.last_device_heartbeat_at == 0
-                        || now_ms.saturating_sub(profile.last_device_heartbeat_at)
-                            >= HEARTBEAT_INTERVAL_MS)));
+                || profile.last_device_heartbeat_at == 0
+                || now_ms.saturating_sub(profile.last_device_heartbeat_at) >= HEARTBEAT_INTERVAL_MS);
         if heartbeat_due {
             let attempt_time = Self::timestamp_ms()?;
             let baseline = profile.clone();

@@ -2270,12 +2270,12 @@ fn sign_playback_v5(
                 found
             }
         };
-        let argus_nonce = if entropy.is_some() && ent.argus_nonce != 0 {
+        let argus_nonce = if ent.argus_nonce != 0 {
             ent.argus_nonce
         } else {
             rand_u32()?
         };
-        let ladon_nonce = if entropy.is_some() && ent.ladon_nonce != 0 {
+        let ladon_nonce = if ent.ladon_nonce != 0 {
             ent.ladon_nonce
         } else {
             rand_u32()?

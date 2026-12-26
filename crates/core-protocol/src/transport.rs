@@ -155,7 +155,7 @@ pub struct HttpClient<T: RoundTripper> {
     transport: Arc<T>,
     limits: TransportLimits,
     request_timeout_ms: AtomicU64,
-    active: AtomicUsize,
+    active: Arc<AtomicUsize>,
 }
 
 impl<T: RoundTripper> HttpClient<T> {
@@ -173,8 +173,12 @@ impl<T: RoundTripper> HttpClient<T> {
             transport,
             limits,
             request_timeout_ms: AtomicU64::new(limits.request_timeout_ms),
-            active: AtomicUsize::new(0),
+            active: Arc::new(AtomicUsize::new(0)),
         })
+    }
+
+    pub fn shared_active_requests(&self) -> Arc<AtomicUsize> {
+        Arc::clone(&self.active)
     }
 
     pub fn limits(&self) -> TransportLimits {

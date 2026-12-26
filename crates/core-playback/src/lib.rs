@@ -3,6 +3,8 @@
 //! Wrapped DRM material is opaque, stream-scoped and redacted from every
 //! ordinary formatting/serialization path.
 
+#![forbid(unsafe_code)]
+
 pub mod identity;
 pub mod passport_identity;
 pub mod resolver;

@@ -741,6 +741,7 @@ fn create_client(
     };
     let runtime = CoreRuntime::new(Arc::clone(&transport), config, runtime_limits)
         .map_err(api_error_from_core)?;
+    let shared_active_requests = runtime.shared_active_requests();
     let handle = allocate_handle()?;
     let playback_identity_cache = PlaybackIdentityCache::new(Duration::from_secs(15 * 60))
         .map_err(|_| {
@@ -768,7 +769,7 @@ fn create_client(
         recently_recovered_identity: Mutex::new(None),
         playback_identity_cache,
         active_playback: Mutex::new(HashMap::new()),
-        playback_active_requests: Arc::new(AtomicUsize::new(0)),
+        playback_active_requests: shared_active_requests,
         next_playback_operation_id: AtomicU64::new(1),
         source_circuit_breakers: Mutex::new(HashMap::new()),
         last_active_check_ms: AtomicU64::new(0),
