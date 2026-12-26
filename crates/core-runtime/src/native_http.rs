@@ -32,7 +32,7 @@ impl Default for NativeHttpConfig {
         Self {
             connect_timeout: Duration::from_secs(5),
             pool_idle_timeout: Duration::from_secs(60),
-            pool_max_idle_per_host: 16,
+            pool_max_idle_per_host: 32,
             tcp_keepalive: Duration::from_secs(30),
             proxy_url: None,
         }
@@ -188,7 +188,20 @@ impl NativeHttpTransport {
                 }
             }
 
-            let mut body = Vec::new();
+            if response
+                .content_length()
+                .is_some_and(|len| len > max_body as u64)
+            {
+                return Err(CoreError::new(
+                    ErrorCode::ResponseTooLarge,
+                    "native_http.body_limit",
+                ));
+            }
+            let initial_capacity = response
+                .content_length()
+                .and_then(|len| usize::try_from(len).ok())
+                .map_or(0, |len| len.min(max_body).min(512 * 1024));
+            let mut body = Vec::with_capacity(initial_capacity);
             let mut stream = response.bytes_stream();
             loop {
                 tokio::select! {
@@ -259,9 +272,12 @@ pub fn shared_runtime() -> Result<Arc<tokio::runtime::Runtime>, CoreError> {
         return Ok(Arc::clone(runtime));
     }
 
+    let worker_threads = std::thread::available_parallelism()
+        .map(|count| count.get().clamp(4, 8))
+        .unwrap_or(4);
     let runtime = Arc::new(
         tokio::runtime::Builder::new_multi_thread()
-            .worker_threads(3)
+            .worker_threads(worker_threads)
             .enable_all()
             .thread_name("bxg-tokio")
             .build()
@@ -290,7 +306,7 @@ fn build_reqwest_client(
         .pool_max_idle_per_host(if auto_decompress {
             config.pool_max_idle_per_host
         } else {
-            config.pool_max_idle_per_host.min(8)
+            config.pool_max_idle_per_host.min(16)
         })
         .tcp_nodelay(true)
         .tcp_keepalive(config.tcp_keepalive)
