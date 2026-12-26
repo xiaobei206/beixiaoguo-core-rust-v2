@@ -139,6 +139,7 @@ impl NativeHttpTransport {
 
         let method = reqwest::Method::from_bytes(request.method.as_bytes())
             .map_err(|_| CoreError::new(ErrorCode::InvalidArgument, "native_http.method"))?;
+        let is_head = method == reqwest::Method::HEAD;
 
         let mut headers = HeaderMap::with_capacity(request.headers.len());
         for (name, value) in &request.headers {
@@ -188,19 +189,24 @@ impl NativeHttpTransport {
                 }
             }
 
-            if response
-                .content_length()
-                .is_some_and(|len| len > max_body as u64)
+            if !is_head
+                && response
+                    .content_length()
+                    .is_some_and(|len| len > max_body as u64)
             {
                 return Err(CoreError::new(
                     ErrorCode::ResponseTooLarge,
                     "native_http.body_limit",
                 ));
             }
-            let initial_capacity = response
-                .content_length()
-                .and_then(|len| usize::try_from(len).ok())
-                .map_or(0, |len| len.min(max_body).min(512 * 1024));
+            let initial_capacity = if is_head {
+                0
+            } else {
+                response
+                    .content_length()
+                    .and_then(|len| usize::try_from(len).ok())
+                    .map_or(0, |len| len.min(max_body).min(512 * 1024))
+            };
             let mut body = Vec::with_capacity(initial_capacity);
             let mut stream = response.bytes_stream();
             loop {
@@ -477,6 +483,82 @@ mod tests {
         );
         assert!(result.is_err());
     }
+    #[test]
+    fn native_http_rejects_oversized_content_length_before_reading_body() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut request = [0_u8; 4096];
+            let _ = stream.read(&mut request);
+            let _ = stream.write_all(
+                b"HTTP/1.1 200 OK\r\nContent-Length: 4096\r\nConnection: close\r\n\r\n",
+            );
+        });
+
+        let transport = NativeHttpTransport::new(NativeHttpConfig::default()).unwrap();
+        let request = HttpRequest {
+            method: "GET".to_owned(),
+            url: format!("http://{address}/oversized"),
+            headers: Vec::new(),
+            body: None,
+            signed: false,
+        };
+        let limits = TransportLimits {
+            max_response_body_bytes: 64,
+            ..TransportLimits::default()
+        };
+        let result = transport.round_trip(
+            &request,
+            &CancellationToken::default(),
+            Instant::now() + Duration::from_secs(3),
+            limits,
+        );
+        let error_code = result.err().map(|error| error.code());
+        assert_eq!(error_code, Some(core_model::ErrorCode::ResponseTooLarge));
+        server.join().unwrap();
+        transport.close();
+    }
+
+    #[test]
+    fn native_media_head_request_allows_large_declared_content_length() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut request = [0_u8; 4096];
+            let _ = stream.read(&mut request).unwrap();
+            stream
+                .write_all(
+                    b"HTTP/1.1 200 OK\r\nContent-Length: 104857600\r\nContent-Type: video/mp4\r\nConnection: close\r\n\r\n",
+                )
+                .unwrap();
+        });
+
+        let transport = NativeHttpTransport::new(NativeHttpConfig::default()).unwrap();
+        let request = HttpRequest {
+            method: "HEAD".to_owned(),
+            url: format!("http://{address}/large.mp4"),
+            headers: vec![("Accept-Encoding".to_owned(), "identity".to_owned())],
+            body: None,
+            signed: false,
+        };
+        let limits = TransportLimits {
+            max_response_body_bytes: 4096,
+            ..TransportLimits::default()
+        };
+        let response = transport.round_trip_media(
+            &request,
+            &CancellationToken::default(),
+            Instant::now() + Duration::from_secs(3),
+            limits,
+        );
+        assert_eq!(response.as_ref().map(|response| response.status), Ok(200));
+        assert!(response.is_ok_and(|response| response.body.is_empty()));
+        server.join().unwrap();
+        transport.close();
+    }
+
     #[test]
     fn native_http_round_trip_is_safe_inside_current_thread_runtime() {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
