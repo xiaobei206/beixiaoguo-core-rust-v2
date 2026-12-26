@@ -948,7 +948,7 @@ fn branch2_f13(
 // ---------------------------------------------------------------------------
 
 struct AesV3 {
-    sbox: Vec<u8>,
+    sbox: &'static [u8; 256],
     con2: [usize; 4],
     order: [usize; 16],
     keys: [[u8; 4]; 12],
@@ -963,11 +963,11 @@ impl AesV3 {
             .as_deref()
             .ok_or_else(|| CoreError::new(ErrorCode::SignatureInvalid, "signer.aes.sbox"))?;
         let start = word * 256;
-        let sbox = all
+        let sbox: &'static [u8; 256] = all
             .get(start..start + 256)
-            .ok_or_else(|| CoreError::new(ErrorCode::SignatureInvalid, "signer.aes.sbox"))?
-            .to_vec();
-        let keys = expand_aes_with(key, AES_INIT_WORD[word], &sbox);
+            .and_then(|slice| slice.try_into().ok())
+            .ok_or_else(|| CoreError::new(ErrorCode::SignatureInvalid, "signer.aes.sbox"))?;
+        let keys = expand_aes_with(key, AES_INIT_WORD[word], sbox);
         Ok(Self {
             sbox,
             con2: AES_CON2[word],
@@ -1158,10 +1158,10 @@ fn encrypt_playback_v5(
         .get_or_init(|| decode_hex(PLAYBACK_V5_SBOX_HEX).ok())
         .as_deref()
         .ok_or_else(|| CoreError::new(ErrorCode::SignatureInvalid, "signer.v5.sbox"))?;
-    let sbox = all_sbox
+    let sbox: &'static [u8; 256] = all_sbox
         .get(word * 256..(word + 1) * 256)
-        .ok_or_else(|| CoreError::new(ErrorCode::SignatureInvalid, "signer.v5.sbox"))?
-        .to_vec();
+        .and_then(|slice| slice.try_into().ok())
+        .ok_or_else(|| CoreError::new(ErrorCode::SignatureInvalid, "signer.v5.sbox"))?;
     let initial = [0xbbb5_de72_u32, 0xd463_8d5b, 0x92a5_f73b, 0x89f8_a1c9][word];
     let con2 = [[2, 0, 3, 1], [1, 3, 2, 0], [3, 2, 1, 0], [2, 3, 1, 0]][word];
     let order = [
@@ -1170,7 +1170,7 @@ fn encrypt_playback_v5(
         [0, 9, 14, 3, 4, 13, 2, 15, 8, 1, 6, 11, 12, 5, 10, 7],
         [0, 9, 14, 15, 4, 13, 2, 3, 8, 1, 6, 11, 12, 5, 10, 7],
     ][word];
-    let keys = expand_aes_with(key, initial, &sbox);
+    let keys = expand_aes_with(key, initial, sbox);
     let cipher = AesV3 {
         sbox,
         con2,
