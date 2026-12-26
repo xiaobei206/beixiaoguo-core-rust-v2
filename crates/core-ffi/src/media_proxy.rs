@@ -1932,8 +1932,7 @@ fn next_lazy_media_index_window(
     if start >= range_end_exclusive {
         return Err(RpcError::InvalidRequest);
     }
-    let window_end =
-        range_end_exclusive.min(start.saturating_add(LAZY_INDEX_WINDOW_BYTES));
+    let window_end = range_end_exclusive.min(start.saturating_add(LAZY_INDEX_WINDOW_BYTES));
     if window_end <= start {
         return Err(RpcError::InvalidRequest);
     }
@@ -2023,14 +2022,13 @@ async fn transform_stream_chunk(
                     .lazy_window
                     .as_ref()
                     .ok_or_else(|| io::Error::other("lazy window missing"))?;
-                let (next_range, next_end) =
-                    next_lazy_media_index_window(current_pos, lazy.range_end_exclusive)
-                        .map_err(|_| {
-                            io::Error::new(
-                                io::ErrorKind::InvalidData,
-                                "lazy window made no progress",
-                            )
-                        })?;
+                let (next_range, next_end) = next_lazy_media_index_window(
+                    current_pos,
+                    lazy.range_end_exclusive,
+                )
+                .map_err(|_| {
+                    io::Error::new(io::ErrorKind::InvalidData, "lazy window made no progress")
+                })?;
                 (
                     Arc::clone(&lazy.source),
                     lazy.metadata.clone(),
@@ -2999,14 +2997,16 @@ mod tests {
             super::bounded_media_index_window(short_range, true).expect("short explicit range");
         assert_eq!(short_index.end_inclusive, short_range.end_inclusive);
         assert_eq!(short_end, short_total);
-        assert!(super::bounded_media_index_window(
-            super::ByteRange {
-                start: 0,
-                end_inclusive: u64::MAX
-            },
-            true
-        )
-        .is_err());
+        assert!(
+            super::bounded_media_index_window(
+                super::ByteRange {
+                    start: 0,
+                    end_inclusive: u64::MAX
+                },
+                true
+            )
+            .is_err()
+        );
     }
 
     #[test]
