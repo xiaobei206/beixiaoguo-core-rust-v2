@@ -74,6 +74,12 @@ pub trait MediaSource: Send + Sync {
         })
     }
 
+    /// Non-blocking metadata fast path for sources with an in-memory cache.
+    /// Returning `None` falls back to `metadata()` on the blocking pool.
+    fn cached_metadata(&self, _media_id: &str) -> Option<MediaMetadata> {
+        None
+    }
+
     /// Receives the owning request context so blocking source adapters can
     /// cooperatively stop before opening or fetching a media resource.
     fn open(&self, media_id: &str, context: &OperationContext) -> Result<MediaHandle, RpcError>;
