@@ -3430,7 +3430,6 @@ mod mobile_argument_tests {
     }
 }
 
-
 #[cfg(test)]
 mod heartbeat_retry_regressions {
     use super::{HEARTBEAT_RETRY_COOLDOWN_MS, heartbeat_retry_is_due};

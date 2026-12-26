@@ -948,7 +948,9 @@ fn record_media_stream_io_error(diagnostics: &Arc<Mutex<ProxyDiagnosticState>>, 
         let diagnostic = lock_unpoison(diagnostics);
         if matches!(
             diagnostic.last_error.as_str(),
-            "lazy_window_index_failed" | "cenc_transform_chunk_failed" | "cenc_transform_init_failed"
+            "lazy_window_index_failed"
+                | "cenc_transform_chunk_failed"
+                | "cenc_transform_init_failed"
         ) {
             return;
         }
@@ -2093,7 +2095,10 @@ async fn transform_stream_chunk(
                         "stream_transform_failed",
                         "cenc_transform_init_failed",
                     );
-                    return Err(io::Error::new(io::ErrorKind::InvalidData, error.to_string()));
+                    return Err(io::Error::new(
+                        io::ErrorKind::InvalidData,
+                        error.to_string(),
+                    ));
                 }
             };
             state.transform = Some(next_transform);
@@ -4097,7 +4102,6 @@ mod native_stream_integration_tests {
         stream_cancel.cancel();
     }
 }
-
 
 #[cfg(test)]
 mod stream_diagnostic_regressions {

@@ -1961,9 +1961,9 @@ mod tests {
     -> Result<(), Box<dyn std::error::Error>> {
         let mut body: Value = serde_json::from_str(&fixture_text()?)?;
         let fallback_api = "https://vod.invalid/playback?token=synthetic";
-        body["data"]["video_model"]["fallback_api"] = Value::String(fallback_api.to_owned());
-        body["data"]["video_model"]["dynamic_video"]["dynamic_video_list"][0]["video_meta"]
-            ["codec_type"] = Value::String("bytevc2".to_owned());
+        body["data"]["1"]["video_model"]["fallback_api"] = Value::String(fallback_api.to_owned());
+        body["data"]["1"]["video_model"]["dynamic_video"]["dynamic_video_list"][0]["video_meta"]["codec_type"] =
+            Value::String("bytevc2".to_owned());
 
         let outcome = super::parse_v103_playback_response_outcome(
             &serde_json::to_vec(&body)?,
@@ -1971,7 +1971,10 @@ mod tests {
         );
         assert_eq!(outcome.error, Some(PlaybackError::NoCompatibleStream));
         assert_eq!(
-            outcome.candidate.as_ref().map(|candidate| candidate.fallback_api.as_str()),
+            outcome
+                .candidate
+                .as_ref()
+                .map(|candidate| candidate.fallback_api.as_str()),
             Some(fallback_api)
         );
         Ok(())
@@ -1980,7 +1983,10 @@ mod tests {
     #[test]
     fn parse_expiry_accepts_empty_and_trimmed_strings_but_rejects_negative()
     -> Result<(), Box<dyn std::error::Error>> {
-        assert_eq!(super::parse_expiry(Some(&Value::String(String::new()))), Ok(0));
+        assert_eq!(
+            super::parse_expiry(Some(&Value::String(String::new()))),
+            Ok(0)
+        );
         assert_eq!(
             super::parse_expiry(Some(&Value::String(" 1800000000 ".to_owned()))),
             Ok(1_800_000_000)
