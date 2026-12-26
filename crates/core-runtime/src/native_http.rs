@@ -491,9 +491,8 @@ mod tests {
             let (mut stream, _) = listener.accept().unwrap();
             let mut request = [0_u8; 4096];
             let _ = stream.read(&mut request);
-            let _ = stream.write_all(
-                b"HTTP/1.1 200 OK\r\nContent-Length: 4096\r\nConnection: close\r\n\r\n",
-            );
+            let _ = stream
+                .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 4096\r\nConnection: close\r\n\r\n");
         });
 
         let transport = NativeHttpTransport::new(NativeHttpConfig::default()).unwrap();
@@ -514,9 +513,9 @@ mod tests {
             Instant::now() + Duration::from_secs(3),
             limits,
         );
-        assert!(result.is_err_and(|error| {
-            error.code() == core_model::ErrorCode::ResponseTooLarge
-        }));
+        assert!(
+            result.is_err_and(|error| { error.code() == core_model::ErrorCode::ResponseTooLarge })
+        );
         server.join().unwrap();
         transport.close();
     }
