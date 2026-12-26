@@ -474,6 +474,11 @@ impl MediaSource for MultiStreamMediaSource {
         source.metadata(media_id, context)
     }
 
+    fn cached_metadata(&self, media_id: &str) -> Option<MediaMetadata> {
+        let source = self.lookup_and_touch(media_id)?;
+        source.cached_metadata(media_id)
+    }
+
     fn open(&self, media_id: &str, context: &OperationContext) -> Result<MediaHandle, RpcError> {
         let source = self.lookup_and_touch(media_id).ok_or(RpcError::NotFound)?;
         source.open(media_id, context)
@@ -1521,6 +1526,15 @@ impl MediaSource for HostMediaSource {
         })
     }
 
+    fn cached_metadata(&self, _media_id: &str) -> Option<MediaMetadata> {
+        let metadata = lock_unpoison(&self.cached).clone()?;
+        let normalize_to_mp4 = self.cenc_key.is_some() || self.is_mp4_media(&metadata);
+        Some(MediaMetadata {
+            length: metadata.length,
+            content_type: normalize_metadata_content_type(metadata.content_type, normalize_to_mp4),
+        })
+    }
+
     fn open(&self, _media_id: &str, context: &OperationContext) -> Result<MediaHandle, RpcError> {
         let metadata = self.probe_and_index(context)?;
         {
@@ -2294,8 +2308,8 @@ async fn open_upstream_range_stream(
         cancellation,
         stream_cancel,
     } = request;
-    // Reuse the prebuilt byte-exact media client. HTTP/1-only, Connection: close,
-    // and zero idle pooling keep an abandoned Range body from pinning a multiplexed stream.
+    // Reuse the byte-exact HTTP/1.1 media client. Completed ranges may reuse
+    // idle connections; dropping an abandoned body closes its own connection.
     let client = native.media_client().map_err(|_| RpcError::Cancelled)?;
     let close_token = native.close_token();
     let expected_length = range
