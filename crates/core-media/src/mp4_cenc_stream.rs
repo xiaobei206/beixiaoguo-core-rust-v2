@@ -3805,8 +3805,8 @@ mod tests {
             Some(&KEY),
             first_misaligned_sample,
         )?;
-        let mut first_actual = misaligned_file[first_misaligned_sample as usize
-            ..first_misaligned_sample as usize + ciphertext.len()]
+        let mut first_actual = misaligned_file
+            [first_misaligned_sample as usize..first_misaligned_sample as usize + ciphertext.len()]
             .to_vec();
         first_transform.transform_chunk(&mut first_actual)?;
         assert_eq!(first_actual.as_slice(), PLAIN);
