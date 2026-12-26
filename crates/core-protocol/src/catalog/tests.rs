@@ -1556,6 +1556,24 @@ fn discover_array_objects<'a>(
     Ok(rows.iter().collect())
 }
 
+fn discover_video_detail(value: Option<&Value>) -> Result<Option<Value>, CoreError> {
+    match value {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::Object(_)) => Ok(value.cloned()),
+        Some(Value::String(raw)) if raw.trim().is_empty() => Ok(None),
+        Some(Value::String(raw)) => {
+            let parsed: Value =
+                serde_json::from_str(raw).map_err(|_| protocol("catalog.discover.video_detail"))?;
+            match parsed {
+                Value::Null => Ok(None),
+                value @ Value::Object(_) => Ok(Some(value)),
+                _ => Err(protocol("catalog.discover.video_detail")),
+            }
+        }
+        _ => Err(protocol("catalog.discover.video_detail")),
+    }
+}
+
 fn preflight_discover_cells(
     value: Option<&Value>,
     depth: usize,
@@ -1579,12 +1597,8 @@ fn preflight_discover_cells(
             discover_add_aggregate(aggregate, children.len(), label)?;
             if field == "video_data" {
                 for video in children {
-                    let detail = match video.get("video_detail") {
-                        None | Some(Value::Null) => None,
-                        Some(Value::Object(object)) => Some(object),
-                        _ => return Err(protocol("catalog.discover.video_detail")),
-                    };
-                    if let Some(detail) = detail {
+                    let detail_value = discover_video_detail(video.get("video_detail"))?;
+                    if let Some(detail) = detail_value.as_ref().and_then(Value::as_object) {
                         // The episode list can contain thousands of entries. Discover cards
                         // only need its count/first cover; never walk or budget the full list.
                         let entries = discover_array_objects(
@@ -1661,11 +1675,8 @@ fn append_discover_video(video: &Value, output: &mut Vec<CatalogItem>) -> Result
     let object = video
         .as_object()
         .ok_or_else(|| protocol("catalog.discover.video"))?;
-    let detail = match object.get("video_detail") {
-        None | Some(Value::Null) => None,
-        Some(Value::Object(detail)) => Some(detail),
-        _ => return Err(protocol("catalog.discover.video_detail")),
-    };
+    let detail_value = discover_video_detail(object.get("video_detail"))?;
+    let detail = detail_value.as_ref().and_then(Value::as_object);
     let detail_video_list = match detail.and_then(|detail| detail.get("video_list")) {
         None | Some(Value::Null) => None,
         Some(Value::Array(entries)) => Some(entries.as_slice()),
