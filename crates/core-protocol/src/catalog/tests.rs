@@ -19,6 +19,29 @@ mod tests {
     use std::sync::Arc;
     use std::time::Instant;
 
+    #[test]
+    fn person_profile_preserves_multiline_description() -> Result<(), Box<dyn std::error::Error>> {
+        let body = json!({
+            "code": 0,
+            "data": {
+                "ugc_user": {
+                    "user_id": "7100000000000101",
+                    "base_info": {
+                        "user_name": "Actor",
+                        "description": "first line\nsecond line\tcontinued",
+                        "user_avatar": "https://avatar.invalid/actor.png"
+                    }
+                }
+            }
+        });
+        let parsed = V103CatalogProtocol::default()
+            .parse_person_profile_response(200, &serde_json::to_vec(&body)?)?;
+        assert_eq!(parsed.description, "first line\nsecond line\tcontinued");
+        assert!(!super::has_disallowed_control_chars(&parsed.description));
+        assert!(super::has_disallowed_control_chars("bad\u{1}text"));
+        Ok(())
+    }
+
     struct FixtureServer;
 
     impl RoundTripper for FixtureServer {

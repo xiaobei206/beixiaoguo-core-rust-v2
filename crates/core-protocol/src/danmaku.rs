@@ -1016,3 +1016,50 @@ mod origin_security_regressions {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod danmaku_page_size_regressions {
+    use super::{DanmakuResolvedOptions, V103CatalogProtocol};
+    use serde_json::json;
+
+    #[test]
+    fn oversized_page_is_bounded_by_max_rows_and_multiline_text_is_normalized()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let rows = (0..91)
+            .map(|index| {
+                let text = if index == 0 {
+                    "line one\nline two\tcontinued"
+                } else {
+                    "ordinary comment"
+                };
+                json!({
+                    "comment": {
+                        "comment_id": index + 1,
+                        "common": {
+                            "content": {"text": text},
+                            "create_timestamp": 1_800_000_000
+                        },
+                        "expand": {"offset_time": index * 10},
+                        "stat": {"digg_count": 0}
+                    }
+                })
+            })
+            .collect::<Vec<_>>();
+        let body = serde_json::to_vec(&json!({
+            "code": 0,
+            "data": {"data_list": rows}
+        }))?;
+        let options = DanmakuResolvedOptions {
+            series_id: "7100000000000101".to_owned(),
+            episode_id: "7200000000000201".to_owned(),
+            duration_ms: 2_000,
+            start_ms: 0,
+            page_size: 90,
+            service_cursor: String::new(),
+        };
+        let page = V103CatalogProtocol::default().parse_danmaku_response(200, &body, &options)?;
+        assert_eq!(page.items.len(), 91);
+        assert_eq!(page.items[0].text, "line one line two continued");
+        Ok(())
+    }
+}
