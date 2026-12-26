@@ -2385,4 +2385,14 @@ mod tests {
             selected
         );
     }
+
+    #[test]
+    fn fallback_api_allows_vod_domains_without_accepting_lookalike_suffixes() {
+        assert!(super::valid_fallback_api("https://vod.bytedanceapi.com/playback"));
+        assert!(super::valid_fallback_api("https://api.fanqienovel.com/fallback"));
+        assert!(!super::valid_fallback_api(
+            "https://bytedanceapi.com.attacker.invalid/playback"
+        ));
+        assert!(!super::valid_fallback_api("http://vod.bytedanceapi.com/playback"));
+    }
 }

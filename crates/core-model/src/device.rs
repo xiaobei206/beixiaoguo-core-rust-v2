@@ -418,4 +418,15 @@ mod tests {
         );
         Ok(())
     }
+
+    #[test]
+    fn descriptor_accepts_realistic_hundred_byte_build_and_rom_fields() {
+        let mut device = valid_device();
+        device.build = "B".repeat(100);
+        assert!(device.validate().is_ok());
+        device.rom_version = "R".repeat(100);
+        assert!(device.validate().is_ok());
+        device.build = "B".repeat(129);
+        assert!(device.validate().is_err());
+    }
 }

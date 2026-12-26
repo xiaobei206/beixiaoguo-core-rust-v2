@@ -965,6 +965,49 @@ mod tests {
         }
     }
 
+    struct FallibleSequenceTransport {
+        outcomes: Mutex<VecDeque<Result<PlaybackResponse, PlaybackError>>>,
+        requests: Mutex<Vec<PlaybackRequest>>,
+    }
+
+    impl FallibleSequenceTransport {
+        fn new(outcomes: Vec<Result<PlaybackResponse, PlaybackError>>) -> Self {
+            Self {
+                outcomes: Mutex::new(outcomes.into()),
+                requests: Mutex::new(Vec::new()),
+            }
+        }
+
+        fn requests(&self) -> Result<Vec<PlaybackRequest>, PlaybackError> {
+            self.requests
+                .lock()
+                .map(|requests| requests.clone())
+                .map_err(|_| PlaybackError::Transport)
+        }
+    }
+
+    impl PlaybackTransport for FallibleSequenceTransport {
+        fn execute(
+            &self,
+            request: &PlaybackRequest,
+            cancellation: &CancellationToken,
+            _max_response_bytes: usize,
+        ) -> Result<PlaybackResponse, PlaybackError> {
+            if cancellation.is_cancelled() {
+                return Err(PlaybackError::Canceled);
+            }
+            self.requests
+                .lock()
+                .map_err(|_| PlaybackError::Transport)?
+                .push(request.clone());
+            self.outcomes
+                .lock()
+                .map_err(|_| PlaybackError::Transport)?
+                .pop_front()
+                .unwrap_or(Err(PlaybackError::Transport))
+        }
+    }
+
     fn profile() -> TestProfile {
         TestProfile {
             metadata: V103DeviceMetadata {
@@ -1283,6 +1326,38 @@ mod tests {
     }
 
     #[test]
+    fn video_tab_timeout_retries_on_sinfonlinea()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let transport = FallibleSequenceTransport::new(vec![
+            Err(PlaybackError::Timeout),
+            Ok(PlaybackResponse {
+                status_code: 200,
+                body: include_bytes!("../../../fixtures/m4/dynamic_dash_response.json").to_vec(),
+            }),
+        ]);
+        let protocol = V103PlaybackProtocol::new();
+        let budget = RequestBudget::new(8)?;
+        let resolver = PlaybackResolver::new(&protocol, &transport, &budget);
+        let result = resolver.resolve(
+            &profile(),
+            "episode-m4-001",
+            &PlaybackOptions::default(),
+            1_800_000_000_000,
+            &CancellationToken::new(),
+        );
+        assert!(result.failure.is_none(), "{:?}", result.failure);
+        assert_eq!(
+            result.resolution.diagnostics.selected_route,
+            Some(PlaybackRoute::VideoTab)
+        );
+        let requests = transport.requests()?;
+        assert_eq!(requests.len(), 2);
+        assert!(requests[0].url.contains("api5-normal-sinfonlineb"));
+        assert!(requests[1].url.contains("api5-normal-sinfonlinea"));
+        Ok(())
+    }
+
+    #[test]
     fn request_and_metadata_debug_redact_identity_and_cookie()
     -> Result<(), Box<dyn std::error::Error>> {
         let profile = profile();
@@ -1482,5 +1557,15 @@ mod tests {
             }
         }
         Ok(())
+    }
+
+    #[test]
+    fn fallback_api_allows_vod_domains_without_accepting_lookalike_suffixes() {
+        assert!(super::valid_fallback_url("https://vod.bytedanceapi.com/playback"));
+        assert!(super::valid_fallback_url("https://api.fanqienovel.com/fallback"));
+        assert!(!super::valid_fallback_url(
+            "https://bytedanceapi.com.attacker.invalid/playback"
+        ));
+        assert!(!super::valid_fallback_url("http://vod.bytedanceapi.com/playback"));
     }
 }
