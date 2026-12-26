@@ -2988,10 +2988,8 @@ mod tests {
         assert_eq!(second.end_inclusive + 1, 2 * super::LAZY_INDEX_WINDOW_BYTES);
         assert_eq!(second_end, 2 * super::LAZY_INDEX_WINDOW_BYTES);
 
-        let final_result = super::next_lazy_media_index_window(
-            9 * super::LAZY_INDEX_WINDOW_BYTES,
-            range_end,
-        );
+        let final_result =
+            super::next_lazy_media_index_window(9 * super::LAZY_INDEX_WINDOW_BYTES, range_end);
         assert!(final_result.is_ok(), "final lazy window should be valid");
         let Ok((final_window, final_end)) = final_result else {
             return;
