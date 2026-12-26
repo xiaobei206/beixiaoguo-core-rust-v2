@@ -12,8 +12,8 @@ HTTP captures.
 No real signing secret, access token, account identifier, live response, Go
 implementation source, or Go test bytes are included. The Go Core is a behaviour
 reference only; it is not the origin of these JSON payload bytes. The M8 fixture
-manifest pins all files in this directory by Git blob object ID and validates
-the full directory inventory.
+manifest validates the declared directory inventory and provenance/safety checks;
+schema v2 does not pin per-file Git blob object IDs.
 
 Verification: `cargo run --locked -p parity-cli -- verify-m2 fixtures/m2` and
 `cargo run --locked -p parity-cli -- verify-m8`.

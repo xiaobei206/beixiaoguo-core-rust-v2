@@ -230,10 +230,20 @@ impl RangeCache {
         Some(output)
     }
 
-    fn starts_with_iso_bmff_magic(&self) -> bool {
-        self.entries
-            .iter()
-            .any(|(&(start, _), bytes)| start == 0 && looks_like_iso_bmff_prefix(bytes))
+    fn has_prefix_bytes(&mut self, min_len: usize) -> bool {
+        if min_len == 0 {
+            return true;
+        }
+        let Ok(end) = u64::try_from(min_len - 1) else {
+            return false;
+        };
+        self.get_contiguous_prefix(0, end)
+            .is_some_and(|bytes| bytes.len() >= min_len)
+    }
+
+    fn starts_with_iso_bmff_magic(&mut self) -> bool {
+        self.get_contiguous_prefix(0, 15)
+            .is_some_and(|bytes| looks_like_iso_bmff_prefix(&bytes))
     }
 
     fn insert(&mut self, start: u64, end: u64, value: Vec<u8>) {
@@ -997,7 +1007,10 @@ fn is_mp4_media(metadata: &CachedMediaMetadata) -> bool {
 
 impl HostMediaSource {
     fn is_mp4_media(&self, metadata: &CachedMediaMetadata) -> bool {
-        is_mp4_media(metadata) || lock_unpoison(&self.range_cache).starts_with_iso_bmff_magic()
+        is_mp4_media(metadata) || {
+            let mut cache = lock_unpoison(&self.range_cache);
+            cache.starts_with_iso_bmff_magic()
+        }
     }
 
     fn probe_metadata_with_prefetch(
@@ -1243,6 +1256,41 @@ impl HostMediaSource {
             .ok_or(RpcError::InvalidRequest)?;
         if metadata.cenc_index.is_some() || metadata.index_probed {
             return Ok(metadata);
+        }
+        if !has_cenc_key && metadata.length >= 8 && !self.is_mp4_media(&metadata) {
+            // HEAD and a one-byte GET fallback cannot distinguish a protected MP4
+            // from an opaque octet-stream URL. Fetch enough of the real prefix to
+            // classify both normal and extended-size ISO BMFF headers before bypassing CENC.
+            let sniff_length = metadata.length.min(16) as usize;
+            let has_prefix = lock_unpoison(&self.range_cache).has_prefix_bytes(sniff_length);
+            if !has_prefix {
+                let sniff_end = metadata.length.min(16).saturating_sub(1);
+                let sniff_reader = HostRangeReader {
+                    transport: Arc::clone(&self.transport),
+                    upstream_url: metadata.resolved_url.clone(),
+                    timeout_ms: Arc::clone(&self.timeout_ms),
+                    cancellation: context.cancellation_token().clone(),
+                    stream_cancel: self.stream_cancel.clone(),
+                    length: metadata.length,
+                    position: 0,
+                    range_cache: Arc::clone(&self.range_cache),
+                    diagnostics: Arc::clone(&self.diagnostics),
+                    cache_writes: true,
+                };
+                if let Err(error) = sniff_reader.fetch(0, sniff_end) {
+                    if error.kind() == io::ErrorKind::Interrupted
+                        || context.is_cancelled()
+                        || self.stream_cancel.is_cancelled()
+                    {
+                        return Err(RpcError::Cancelled);
+                    }
+                    let mut diagnostic = lock_unpoison(&self.diagnostics);
+                    diagnostic.stage = "mp4_magic_sniff_failed".to_owned();
+                    diagnostic.last_error =
+                        "unable_to_sniff_media_header_without_key".to_owned();
+                    return Err(RpcError::InvalidRequest);
+                }
+            }
         }
         if !has_cenc_key && !self.is_mp4_media(&metadata) {
             metadata.index_probed = true;
@@ -2142,6 +2190,14 @@ fn exchange_following_https_redirects(
     Err(RpcError::InvalidRequest)
 }
 
+fn strip_https_prefix(url: &str) -> Option<&str> {
+    let scheme = url.get(..8)?;
+    scheme
+        .eq_ignore_ascii_case("https://")
+        .then(|| url.get(8..))
+        .flatten()
+}
+
 fn resolve_https_redirect(current_url: &str, location: &str) -> Option<String> {
     if location.is_empty()
         || location.len() > MAX_URL_BYTES
@@ -2152,11 +2208,8 @@ fn resolve_https_redirect(current_url: &str, location: &str) -> Option<String> {
         return None;
     }
 
-    let resolved = if location
-        .get(..8)
-        .is_some_and(|scheme| scheme.eq_ignore_ascii_case("https://"))
-    {
-        format!("https://{}", location.get(8..).unwrap_or_default())
+    let resolved = if let Some(rest) = strip_https_prefix(location) {
+        format!("https://{rest}")
     } else if let Some(rest) = location.strip_prefix("//") {
         format!("https://{rest}")
     } else {
@@ -2166,7 +2219,7 @@ fn resolve_https_redirect(current_url: &str, location: &str) -> Option<String> {
         if first_segment.contains(':') {
             return None;
         }
-        let rest = current_url.strip_prefix("https://")?;
+        let rest = strip_https_prefix(current_url)?;
         let authority_end = rest.find(['/', '?']).unwrap_or(rest.len());
         let authority = &rest[..authority_end];
         let suffix = &rest[authority_end..];
@@ -2189,7 +2242,7 @@ fn resolve_https_redirect(current_url: &str, location: &str) -> Option<String> {
 }
 
 fn normalize_https_url_path(url: &str) -> Option<String> {
-    let rest = url.strip_prefix("https://")?;
+    let rest = strip_https_prefix(url)?;
     let authority_end = rest.find(['/', '?']).unwrap_or(rest.len());
     let authority = &rest[..authority_end];
     let suffix = &rest[authority_end..];
@@ -2537,16 +2590,15 @@ fn is_ssrf_blocked_ip(ip: IpAddr) -> bool {
 fn valid_upstream_https_url(url: &str) -> bool {
     if url.len() < 9
         || url.len() > MAX_URL_BYTES
-        || !url
-            .get(..8)
-            .is_some_and(|scheme| scheme.eq_ignore_ascii_case("https://"))
         || url
             .bytes()
             .any(|byte| byte <= 0x20 || byte == 0x7f || byte == b'\\' || byte == b'#')
     {
         return false;
     }
-    let remainder = &url[8..];
+    let Some(remainder) = strip_https_prefix(url) else {
+        return false;
+    };
     let authority_end = remainder.find(['/', '?']).unwrap_or(remainder.len());
     let authority = &remainder[..authority_end];
     if authority.is_empty() || authority.contains('@') {
@@ -2677,8 +2729,16 @@ mod tests {
         ]));
 
         let mut cache = RangeCache::default();
-        cache.insert(0, bytes.len() as u64 - 1, bytes);
+        cache.insert(0, bytes.len() as u64 - 1, bytes.clone());
         assert!(cache.starts_with_iso_bmff_magic());
+
+        // The fallback metadata probe can cache byte 0 separately from the
+        // subsequent prefix range; magic sniffing must join contiguous intervals.
+        let mut split_cache = RangeCache::default();
+        split_cache.insert(0, 0, bytes[..1].to_vec());
+        split_cache.insert(1, bytes.len() as u64 - 1, bytes[1..].to_vec());
+        assert!(split_cache.has_prefix_bytes(16));
+        assert!(split_cache.starts_with_iso_bmff_magic());
     }
 
     #[test]
@@ -2897,6 +2957,20 @@ mod tests {
                 "../backup.mp4"
             ),
             Some("https://media.example.invalid/backup.mp4".to_owned())
+        );
+        assert_eq!(
+            super::resolve_https_redirect(
+                "HTTPS://media.example.invalid/a/video.mp4",
+                "../backup.mp4"
+            ),
+            Some("https://media.example.invalid/backup.mp4".to_owned())
+        );
+        assert_eq!(
+            super::resolve_https_redirect(
+                "HTTPS://media.example.invalid/a/video.mp4",
+                "/next.mp4"
+            ),
+            Some("https://media.example.invalid/next.mp4".to_owned())
         );
         assert_eq!(
             super::resolve_https_redirect(

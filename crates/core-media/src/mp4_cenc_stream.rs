@@ -274,10 +274,11 @@ impl CencMp4Index {
         metadata_patches.extend(parsed.metadata_patches);
         validate_metadata_patches(&mut metadata_patches, file_length)?;
 
-        let effective_cursor = metadata
-            .sidx_segments
+        let sidx_segments =
+            validated_sidx_segments(metadata.sidx_segments, scan_cursor);
+        let effective_cursor = sidx_segments
             .last()
-            .map_or(scan_cursor, |segment| segment.end.max(scan_cursor));
+            .map_or(scan_cursor, |segment| segment.end);
         let reached_eof = effective_cursor >= file_length;
         let lazy_state = LazyFragmentState {
             scan_cursor: effective_cursor,
@@ -285,7 +286,7 @@ impl CencMp4Index {
             media_ranges: metadata.media_ranges,
             top_level_pssh_offsets: metadata.top_level_pssh_offsets,
             fragments: Vec::new(),
-            sidx_segments: metadata.sidx_segments,
+            sidx_segments,
             current_fragment: None,
             cache_order: VecDeque::new(),
             cache_bytes: 0,
@@ -1489,6 +1490,22 @@ fn scan_lazy_fragment_headers_unlocked<R: Read + Seek>(
     Ok(())
 }
 
+fn validated_sidx_segments(
+    segments: Vec<SidxSegment>,
+    scan_cursor: u64,
+) -> Vec<SidxSegment> {
+    if segments
+        .first()
+        .is_some_and(|first| first.start == scan_cursor)
+    {
+        segments
+    } else {
+        // The first reference must begin exactly where linear scanning paused.
+        // Any gap/overlap means the index cannot prove complete media coverage.
+        Vec::new()
+    }
+}
+
 fn parse_sidx_segments(
     bytes: &[u8],
     sidx_offset: u64,
@@ -1590,16 +1607,27 @@ fn scan_sidx_subsegment<R: Read + Seek>(
                 });
             }
             b"mdat" => {
+                let Some(current) = fragments.last_mut() else {
+                    return Err(MediaError::InvalidBox(
+                        "sidx subsegment mdat has no preceding moof",
+                    ));
+                };
+                if media_ranges.len() >= MAX_FRAGMENTS {
+                    return Err(MediaError::LimitExceeded("mdat box count"));
+                }
                 let media_start = cursor
                     .checked_add(header.header_size)
                     .ok_or(MediaError::OutOfBounds)?;
                 let media_range = media_start..box_end;
                 media_ranges.push(media_range.clone());
-                if let Some(current) = fragments.last_mut() {
-                    current.media_ranges.push(media_range);
-                }
+                current.media_ranges.push(media_range);
             }
-            b"pssh" => top_level_pssh_offsets.push(cursor),
+            b"pssh" => {
+                if top_level_pssh_offsets.len() >= MAX_FRAGMENTS {
+                    return Err(MediaError::LimitExceeded("pssh box count"));
+                }
+                top_level_pssh_offsets.push(cursor);
+            }
             _ => {}
         }
         cursor = box_end;
@@ -2982,7 +3010,39 @@ fn read_u64(bytes: &[u8]) -> Result<u64, MediaError> {
 #[cfg(test)]
 #[allow(clippy::unwrap_used)]
 mod tests {
-    use super::{CencMp4Index, CencMp4Reader, CencStreamTransform, parse_sidx_segments};
+    use super::{
+        CencMp4Index, CencMp4Reader, CencStreamTransform, SidxSegment, parse_sidx_segments,
+        scan_sidx_subsegment, validated_sidx_segments,
+    };
+    #[test]
+    fn sidx_index_falls_back_when_first_reference_is_not_scan_cursor() {
+        let misaligned = vec![SidxSegment {
+            start: 108,
+            end: 208,
+            scanned: false,
+        }];
+        assert!(validated_sidx_segments(misaligned, 100).is_empty());
+
+        let aligned = vec![SidxSegment {
+            start: 100,
+            end: 200,
+            scanned: false,
+        }];
+        let accepted = validated_sidx_segments(aligned, 100);
+        assert_eq!(accepted.len(), 1);
+        assert_eq!(accepted[0].start, 100);
+    }
+
+    #[test]
+    fn sidx_subsegment_rejects_mdat_without_a_preceding_moof() {
+        let mdat = box_bytes(b"mdat", &[0; 16]);
+        let length = mdat.len() as u64;
+        assert!(matches!(
+            scan_sidx_subsegment(&mut Cursor::new(mdat), 0, length, length),
+            Err(crate::MediaError::InvalidBox(_))
+        ));
+    }
+
 
     #[test]
     fn sidx_parser_checks_reference_bounds_and_offsets() -> Result<(), Box<dyn std::error::Error>> {

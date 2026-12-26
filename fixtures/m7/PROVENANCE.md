@@ -11,8 +11,9 @@ contract payloads. None is a distributable package manifest or release asset.
 
 No production AAR/XCFramework, published asset digest, real credential/device
 identifier, DRM KeyMaterial, Go implementation code or Go test source is part of
-these fixtures. The M8 manifest additionally pins all files under fixtures/m1–m7
-by Git blob object ID and checks for non-reserved URLs and obvious secret markers.
+these fixtures. The M8 manifest inventories files under fixtures/m1–m7 and checks
+provenance, non-reserved URLs and obvious secret markers; schema v2 does not pin
+per-file Git blob object IDs.
 
 Verification: `cargo run --locked -p parity-cli -- verify-m7` and
 `cargo run --locked -p parity-cli -- verify-m8`.

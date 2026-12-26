@@ -11,8 +11,9 @@ identifiers are reserved examples. They are not production identities.
 No live service response, account/session cookie, credential, media payload, Go
 source, or Go test file is included. The pinned Go Core snapshot is used only as
 a behavioural reference; fixture inputs and expected output JSON are authored
-as independent test data. The global M8 manifest pins every M1 file by its Git
-blob object ID, and `verify-m8` rechecks exact file identity and corpus coverage.
+as independent test data. The global M8 manifest inventories M1 file paths, and
+`verify-m8` checks manifest coverage, provenance metadata, reserved URLs and
+obvious secret markers. Schema v2 does not pin each file by Git blob object ID.
 
 Verification: `cargo run --locked -p parity-cli -- verify-m1 fixtures/m1` and
 `cargo run --locked -p parity-cli -- verify-m8`.

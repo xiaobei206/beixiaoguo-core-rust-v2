@@ -7,8 +7,9 @@ The corpus includes response-shaped payloads, expected normalized models,
 empty/missing/malformed-field cases and synthetic service-error envelopes.
 Identifiers such as the 7100… / 7200… values, sample titles and profile fields
 are test sentinels; they are not asserted to be live content or real accounts.
-The M8 corpus verifier checks the exact Git blob identity for every checked-in
-file and rejects non-reserved network URLs and obvious credential material.
+The M8 corpus verifier checks the declared path set and provenance metadata, and
+rejects non-reserved network URLs and obvious credential material. Manifest schema
+v2 does not pin exact Git blob identities for each checked-in file.
 
 The fixtures are independent test data, not captured upstream responses and not
 copied Go source/tests. The pinned Go implementation remains a compatibility

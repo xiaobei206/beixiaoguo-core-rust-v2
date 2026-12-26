@@ -1561,7 +1561,9 @@ fn valid_media_url(raw: &str) -> bool {
     if raw.is_empty()
         || raw.len() > 8192
         || raw.contains('#')
-        || raw.chars().any(|character| character.is_whitespace())
+        || raw
+            .chars()
+            .any(|character| character.is_whitespace() || character.is_control())
     {
         return false;
     }
@@ -1897,6 +1899,13 @@ mod tests {
         let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join("../../fixtures/m4/dynamic_dash_response.json");
         Ok(std::fs::read_to_string(path)?)
+    }
+
+    #[test]
+    fn media_url_rejects_ascii_control_characters() {
+        assert!(!super::valid_media_url("https://media.invalid/v\0.mp4"));
+        assert!(!super::valid_media_url("https://media.invalid/v\u{1}.mp4"));
+        assert!(super::valid_media_url("https://media.invalid/v.mp4"));
     }
 
     #[test]
