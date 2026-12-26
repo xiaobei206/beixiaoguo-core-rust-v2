@@ -1615,7 +1615,9 @@ impl MediaSource for HostMediaSource {
                                 "stream_probe_failed",
                                 "media_index_worker_failed",
                             );
-                            return Err(RpcError::Io(io::Error::other("media index worker failed")));
+                            return Err(RpcError::Io(io::Error::other(
+                                "media index worker failed",
+                            )));
                         }
                     }
                 }
