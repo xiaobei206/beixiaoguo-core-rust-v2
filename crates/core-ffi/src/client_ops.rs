@@ -2819,8 +2819,7 @@ mod mobile_argument_tests {
             true
         ));
 
-        let playback =
-            core_playback::build_playback(parsed.clone(), "video-m4-001", 0)?;
+        let playback = core_playback::build_playback(parsed.clone(), "video-m4-001", 0)?;
         let playback_streams = playback.streams;
         let playback_stream = playback_streams
             .first()
@@ -2829,11 +2828,8 @@ mod mobile_argument_tests {
         assert!(playback_stream.derive_content_key_diagnostic().is_ok());
 
         let manager = crate::media_proxy::MediaProxyManager::default();
-        let registration = register_playback_cenc_keys(
-            &manager,
-            &playback_streams,
-            Some(&playback_stream.url),
-        );
+        let registration =
+            register_playback_cenc_keys(&manager, &playback_streams, Some(&playback_stream.url));
         assert!(registration.selected_stream_armed);
         assert_eq!(registration.registered_url_count, 1);
         assert!(registration.failures.is_empty());
