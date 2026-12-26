@@ -3786,13 +3786,10 @@ mod tests {
         let mut misaligned_file = box_bytes(b"pssh", &[0, 0, 0, 0]);
         misaligned_file.extend_from_slice(&moov);
         misaligned_file.extend_from_slice(&misaligned_sidx);
-        let mut first_misaligned_sample = 0u64;
-        for fragment in 0..3 {
+        let first_misaligned_sample =
+            misaligned_file.len() as u64 + moof.len() as u64 + 8;
+        for _ in 0..3 {
             misaligned_file.extend_from_slice(&moof);
-            let sample_offset = misaligned_file.len() as u64 + 8;
-            if fragment == 0 {
-                first_misaligned_sample = sample_offset;
-            }
             misaligned_file.extend_from_slice(&mdat);
         }
 
