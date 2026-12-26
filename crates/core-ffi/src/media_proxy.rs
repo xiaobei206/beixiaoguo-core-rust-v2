@@ -233,20 +233,88 @@ impl RangeCache {
         Some(output)
     }
 
-    fn has_prefix_bytes(&mut self, min_len: usize) -> bool {
-        if min_len == 0 {
-            return true;
+    fn contiguous_prefix_len(&self, start: u64, max_len: usize) -> usize {
+        if max_len == 0 {
+            return 0;
         }
-        let Ok(end) = u64::try_from(min_len - 1) else {
-            return false;
+        let Ok(span) = u64::try_from(max_len - 1) else {
+            return 0;
         };
-        self.get_contiguous_prefix(0, end)
-            .is_some_and(|bytes| bytes.len() >= min_len)
+        let cache_end = start.saturating_add(span);
+        let mut covered_end: Option<u64> = None;
+        loop {
+            let cursor = match covered_end {
+                Some(previous) if previous >= cache_end => break,
+                Some(previous) => previous.saturating_add(1),
+                None => start,
+            };
+            let mut furthest = covered_end;
+            for &(entry_start, entry_end) in self.entries.keys() {
+                if entry_start <= cursor && entry_end >= cursor {
+                    let clipped_end = entry_end.min(cache_end);
+                    if furthest.is_none_or(|current| clipped_end > current) {
+                        furthest = Some(clipped_end);
+                    }
+                }
+            }
+            if furthest == covered_end {
+                break;
+            }
+            covered_end = furthest;
+        }
+        covered_end
+            .and_then(|end| usize::try_from(end - start + 1).ok())
+            .unwrap_or_default()
     }
 
-    fn starts_with_iso_bmff_magic(&mut self) -> bool {
-        self.get_contiguous_prefix(0, 15)
-            .is_some_and(|bytes| looks_like_iso_bmff_prefix(&bytes))
+    fn copy_contiguous_prefix_into(&self, start: u64, output: &mut [u8]) -> usize {
+        let prefix_len = self.contiguous_prefix_len(start, output.len());
+        if prefix_len == 0 {
+            return 0;
+        }
+        let end = start.saturating_add(prefix_len as u64 - 1);
+        for key in self.order.iter().copied() {
+            let Some(value) = self.entries.get(&key) else {
+                continue;
+            };
+            let overlap_start = key.0.max(start);
+            let overlap_end = key.1.min(end);
+            if overlap_start > overlap_end {
+                continue;
+            }
+            let destination_start = match usize::try_from(overlap_start - start) {
+                Ok(value) => value,
+                Err(_) => continue,
+            };
+            let source_start = match usize::try_from(overlap_start - key.0) {
+                Ok(value) => value,
+                Err(_) => continue,
+            };
+            let copy_len = match usize::try_from(overlap_end - overlap_start + 1) {
+                Ok(value) => value,
+                Err(_) => continue,
+            };
+            if let (Some(destination_end), Some(source_end)) = (
+                destination_start.checked_add(copy_len),
+                source_start.checked_add(copy_len),
+            ) {
+                if destination_end <= prefix_len && source_end <= value.len() {
+                    output[destination_start..destination_end]
+                        .copy_from_slice(&value[source_start..source_end]);
+                }
+            }
+        }
+        prefix_len
+    }
+
+    fn has_prefix_bytes(&self, min_len: usize) -> bool {
+        min_len == 0 || self.contiguous_prefix_len(0, min_len) >= min_len
+    }
+
+    fn starts_with_iso_bmff_magic(&self) -> bool {
+        let mut prefix = [0_u8; 16];
+        let prefix_len = self.copy_contiguous_prefix_into(0, &mut prefix);
+        prefix_len >= 8 && looks_like_iso_bmff_prefix(&prefix[..prefix_len])
     }
 
     fn insert(&mut self, start: u64, end: u64, value: Vec<u8>) {
@@ -1025,7 +1093,7 @@ fn is_mp4_media(metadata: &CachedMediaMetadata) -> bool {
 impl HostMediaSource {
     fn is_mp4_media(&self, metadata: &CachedMediaMetadata) -> bool {
         is_mp4_media(metadata) || {
-            let mut cache = lock_unpoison(&self.range_cache);
+            let cache = lock_unpoison(&self.range_cache);
             cache.starts_with_iso_bmff_magic()
         }
     }
