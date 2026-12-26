@@ -3859,7 +3859,8 @@ mod tests {
     }
 
     #[test]
-    fn supports_multi_trun_multi_offset_saio_without_senc_masks_moof_pssh_and_allows_non_seig_groups() {
+    fn supports_multi_trun_multi_offset_saio_without_senc_masks_moof_pssh_and_allows_non_seig_groups()
+    {
         let (ciphertext, encryption) = encrypted_sample();
         let mut stbl_payload = stsd();
         stbl_payload.extend_from_slice(&full_box(b"sgpd", 0, b"roll\\0\\0\\0\\0"));
@@ -3915,8 +3916,7 @@ mod tests {
         let dummy = build_moof([0, 0], [0, 0]);
         let aux_offset_1 = u32::try_from(dummy.len() + 8).unwrap();
         let aux_offset_2 = aux_offset_1 + u32::try_from(aux_bytes.len()).unwrap();
-        let first_data_offset =
-            i32::try_from(dummy.len() + 8 + 2 * aux_bytes.len()).unwrap();
+        let first_data_offset = i32::try_from(dummy.len() + 8 + 2 * aux_bytes.len()).unwrap();
         let second_data_offset = first_data_offset + i32::try_from(ciphertext.len()).unwrap();
         let moof = build_moof(
             [first_data_offset, second_data_offset],
@@ -3939,10 +3939,7 @@ mod tests {
             &output[sample_offset..sample_offset + ciphertext.len()],
             PLAIN
         );
-        assert_eq!(
-            &output[sample_offset + ciphertext.len()..],
-            PLAIN
-        );
+        assert_eq!(&output[sample_offset + ciphertext.len()..], PLAIN);
         assert!(!output.windows(4).any(|value| value == b"pssh"));
         assert!(!output.windows(4).any(|value| value == b"saiz"));
         assert!(!output.windows(4).any(|value| value == b"saio"));

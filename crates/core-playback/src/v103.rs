@@ -1326,8 +1326,7 @@ mod tests {
     }
 
     #[test]
-    fn video_tab_timeout_retries_on_sinfonlinea()
-    -> Result<(), Box<dyn std::error::Error>> {
+    fn video_tab_timeout_retries_on_sinfonlinea() -> Result<(), Box<dyn std::error::Error>> {
         let transport = FallibleSequenceTransport::new(vec![
             Err(PlaybackError::Timeout),
             Ok(PlaybackResponse {
@@ -1561,11 +1560,17 @@ mod tests {
 
     #[test]
     fn fallback_api_allows_vod_domains_without_accepting_lookalike_suffixes() {
-        assert!(super::valid_fallback_url("https://vod.bytedanceapi.com/playback"));
-        assert!(super::valid_fallback_url("https://api.fanqienovel.com/fallback"));
+        assert!(super::valid_fallback_url(
+            "https://vod.bytedanceapi.com/playback"
+        ));
+        assert!(super::valid_fallback_url(
+            "https://api.fanqienovel.com/fallback"
+        ));
         assert!(!super::valid_fallback_url(
             "https://bytedanceapi.com.attacker.invalid/playback"
         ));
-        assert!(!super::valid_fallback_url("http://vod.bytedanceapi.com/playback"));
+        assert!(!super::valid_fallback_url(
+            "http://vod.bytedanceapi.com/playback"
+        ));
     }
 }

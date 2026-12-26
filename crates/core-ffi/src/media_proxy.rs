@@ -2823,8 +2823,8 @@ fn valid_upstream_https_url(url: &str) -> bool {
 #[allow(clippy::unwrap_used)]
 mod tests {
     use super::{
-        lock_unpoison, CachedMediaMetadata, MediaProxyError, MediaProxyManager,
-        MultiStreamMediaSource, RangeCache, is_mp4_media, looks_like_iso_bmff_prefix,
+        CachedMediaMetadata, MediaProxyError, MediaProxyManager, MultiStreamMediaSource,
+        RangeCache, is_mp4_media, lock_unpoison, looks_like_iso_bmff_prefix,
         normalize_metadata_content_type, parse_content_range, single_reqwest_header,
         valid_upstream_https_url,
     };
