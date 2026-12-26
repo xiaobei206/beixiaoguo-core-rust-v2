@@ -1962,8 +1962,8 @@ mod tests {
         let mut body: Value = serde_json::from_str(&fixture_text()?)?;
         let fallback_api = "https://vod.invalid/playback?token=synthetic";
         body["data"]["1"]["video_model"]["fallback_api"] = Value::String(fallback_api.to_owned());
-        body["data"]["1"]["video_model"]["dynamic_video"]["dynamic_video_list"][0]["video_meta"]["codec_type"] =
-            Value::String("bytevc2".to_owned());
+        body["data"]["1"]["video_model"]["dynamic_video"]["dynamic_video_list"][0]["video_meta"]
+            ["codec_type"] = Value::String("bytevc2".to_owned());
 
         let outcome = super::parse_v103_playback_response_outcome(
             &serde_json::to_vec(&body)?,
