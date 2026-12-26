@@ -3805,7 +3805,9 @@ mod audit_pagination_regressions {
         };
         let response = CatalogShortRankResponse {
             items: (291..=308)
-                .map(|id| CatalogShortRankItem {
+                .enumerate()
+                .map(|(index, id)| CatalogShortRankItem {
+                    position: index + 1,
                     series_id: format!("7100000000000{id:04}"),
                     title: format!("series-{id}"),
                     ..CatalogShortRankItem::default()
