@@ -462,7 +462,7 @@ impl CencMp4Index {
 
         scan_lazy_fragment_headers_unlocked(source, shared_state, self.file_length, &range)?;
 
-        let (selected, missing, media_ranges, tracks, has_protected_tracks) = {
+        let (selected, missing, mut selected_entries, media_ranges, tracks, has_protected_tracks) = {
             let state = match shared_state.lock() {
                 Ok(guard) => guard,
                 Err(poisoned) => poisoned.into_inner(),
@@ -471,16 +471,19 @@ impl CencMp4Index {
                 fragment_overlaps_range(fragment, &range).then_some(index)
             }).collect::<Vec<_>>();
             let mut missing = Vec::new();
+            let mut selected_entries = Vec::new();
             for &index in &selected {
                 let fragment = &state.fragments[index];
                 if !fragment.complete {
                     return Err(MediaError::InvalidBox("requested fragmented MP4 range has an incomplete fragment index"));
                 }
-                if fragment.cached.is_none() {
+                if let Some(cached) = fragment.cached.as_ref() {
+                    selected_entries.push((index, cached.clone()));
+                } else {
                     missing.push((index, fragment.clone()));
                 }
             }
-            (selected, missing, state.media_ranges.clone(), Arc::clone(&state.tracks), state.has_protected_tracks)
+            (selected, missing, selected_entries, state.media_ranges.clone(), Arc::clone(&state.tracks), state.has_protected_tracks)
         };
 
         let mut parsed_missing = Vec::with_capacity(missing.len());
@@ -506,13 +509,15 @@ impl CencMp4Index {
             }));
         }
 
+        // Store entries in the shared LRU where they fit, but keep a per-request
+        // snapshot as the response range may need more fragments than the LRU can hold.
         let mut state = match shared_state.lock() {
             Ok(guard) => guard,
             Err(poisoned) => poisoned.into_inner(),
         };
-        for (index, entry) in parsed_missing {
-            if state.fragments[index].cached.is_none() {
-                state.cache_order.retain(|cached_index| *cached_index != index);
+        for (index, entry) in &parsed_missing {
+            if state.fragments[*index].cached.is_none() {
+                state.cache_order.retain(|cached_index| cached_index != index);
                 while state.cache_order.len() >= MAX_LAZY_CACHE_FRAGMENTS
                     || state.cache_bytes.saturating_add(entry.cache_bytes) > MAX_LAZY_CACHE_BYTES
                 {
@@ -522,34 +527,45 @@ impl CencMp4Index {
                     }
                 }
                 state.cache_bytes = state.cache_bytes.saturating_add(entry.cache_bytes);
-                state.fragments[index].cached = Some(entry);
+                state.fragments[*index].cached = Some(entry.clone());
+                state.cache_order.push_back(*index);
+            } else {
+                state.cache_order.retain(|cached_index| cached_index != index);
+                state.cache_order.push_back(*index);
+            }
+            selected_entries.push((*index, entry.clone()));
+        }
+        for &index in &selected {
+            if state.fragments[index].cached.is_some() {
+                state.cache_order.retain(|cached_index| *cached_index != index);
                 state.cache_order.push_back(index);
             }
         }
+        let final_media_ranges = state.media_ranges.clone();
+        let top_level_pssh_offsets = state.top_level_pssh_offsets.clone();
+        drop(state);
 
+        let selected_entries = selected_entries.into_iter().collect::<HashMap<_, _>>();
         let mut samples = self.samples.clone();
         let mut metadata_patches = self.metadata_patches.clone();
-        for &index in &selected {
-            state.cache_order.retain(|cached_index| *cached_index != index);
-            state.cache_order.push_back(index);
-            let cached = state.fragments[index].cached.as_ref()
-                .ok_or(MediaError::InvalidBox("lazy fragment cache entry is missing"))?.clone();
+        for index in selected {
+            let cached = selected_entries
+                .get(&index)
+                .ok_or(MediaError::InvalidBox("lazy fragment request snapshot is missing"))?;
             if samples.len().checked_add(cached.samples.len()).is_none_or(|total| total > MAX_SAMPLE_COUNT) {
                 return Err(MediaError::LimitExceeded("encrypted sample count"));
             }
-            samples.extend(cached.samples);
-            metadata_patches.extend(cached.metadata_patches);
+            samples.extend(cached.samples.clone());
+            metadata_patches.extend(cached.metadata_patches.clone());
         }
         if has_protected_tracks {
-            for &pssh_offset in &state.top_level_pssh_offsets {
+            for pssh_offset in top_level_pssh_offsets {
                 let patch_offset = pssh_offset.checked_add(4).ok_or(MediaError::OutOfBounds)?;
                 if !metadata_patches.iter().any(|patch| patch.offset == patch_offset) {
                     push_absolute_box_type_patch(&mut metadata_patches, pssh_offset, *b"free")?;
                 }
             }
         }
-        let final_media_ranges = state.media_ranges.clone();
-        drop(state);
         samples.sort_by_key(|sample| sample.offset);
         validate_sample_ranges(&samples, &final_media_ranges, self.file_length)?;
         validate_metadata_patches(&mut metadata_patches, self.file_length)?;
