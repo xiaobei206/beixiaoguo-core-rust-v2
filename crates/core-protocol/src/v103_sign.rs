@@ -4,7 +4,7 @@
 //! zero additional external dependencies and `#![forbid(unsafe_code)]`.
 
 use std::collections::BTreeMap;
-use std::sync::Mutex;
+use std::sync::{Mutex, OnceLock};
 
 use aes::Aes128;
 use aes::cipher::{BlockEncrypt, KeyInit, generic_array::GenericArray};
@@ -931,7 +931,11 @@ fn branch2_f13(
     input.extend_from_slice(ts);
     input.extend_from_slice(&pad);
     input.extend_from_slice(&[0xa0, 0x01, 0x00, 0x00]);
-    let all = decode_hex(BRANCH2_ORDERS_HEX)?;
+    static BRANCH2_ORDERS: OnceLock<Option<Vec<u8>>> = OnceLock::new();
+    let all = BRANCH2_ORDERS
+        .get_or_init(|| decode_hex(BRANCH2_ORDERS_HEX).ok())
+        .as_deref()
+        .ok_or_else(|| CoreError::new(ErrorCode::SignatureInvalid, "signer.f13.orders"))?;
     let begin = (iv_v0 as usize) << 6;
     let orders = all
         .get(begin..begin + 64)
@@ -953,7 +957,11 @@ struct AesV3 {
 impl AesV3 {
     fn new(key: &[u8], khronos: u32) -> Result<Self, CoreError> {
         let word = (khronos & 3) as usize;
-        let all = decode_base64(SBOX_B64)?;
+        static SBOX_TABLE: OnceLock<Option<Vec<u8>>> = OnceLock::new();
+        let all = SBOX_TABLE
+            .get_or_init(|| decode_base64(SBOX_B64).ok())
+            .as_deref()
+            .ok_or_else(|| CoreError::new(ErrorCode::SignatureInvalid, "signer.aes.sbox"))?;
         let start = word * 256;
         let sbox = all
             .get(start..start + 256)
@@ -1145,7 +1153,11 @@ fn encrypt_playback_v5(
     timestamp: u32,
 ) -> Result<Vec<u8>, CoreError> {
     let word = (timestamp & 3) as usize;
-    let all_sbox = decode_hex(PLAYBACK_V5_SBOX_HEX)?;
+    static V5_SBOX_TABLE: OnceLock<Option<Vec<u8>>> = OnceLock::new();
+    let all_sbox = V5_SBOX_TABLE
+        .get_or_init(|| decode_hex(PLAYBACK_V5_SBOX_HEX).ok())
+        .as_deref()
+        .ok_or_else(|| CoreError::new(ErrorCode::SignatureInvalid, "signer.v5.sbox"))?;
     let sbox = all_sbox
         .get(word * 256..(word + 1) * 256)
         .ok_or_else(|| CoreError::new(ErrorCode::SignatureInvalid, "signer.v5.sbox"))?
@@ -1406,34 +1418,37 @@ fn ladon_header(ts: u32, nonce: u32, aid: &str) -> String {
 }
 
 fn simon_key_schedule() -> Result<[u64; 72], CoreError> {
-    let raw = decode_hex(ARGUS_SIGN_KEY_HEX)?;
-    if raw.len() != 32 {
-        return Err(CoreError::new(
-            ErrorCode::SignatureInvalid,
-            "signer.argus.sign_key",
-        ));
-    }
-    let mut k = [0u64; 72];
-    for (i, slot) in k.iter_mut().take(4).enumerate() {
-        let off = i * 8;
-        *slot = u64::from_le_bytes([
-            raw[off],
-            raw[off + 1],
-            raw[off + 2],
-            raw[off + 3],
-            raw[off + 4],
-            raw[off + 5],
-            raw[off + 6],
-            raw[off + 7],
-        ]);
-    }
-    const Z: u64 = 0x3dc9_4c3a_046d_678b;
-    for i in 4..72 {
-        let mut x = k[i - 1].rotate_right(3) ^ k[i - 3];
-        x ^= x.rotate_right(1);
-        k[i] = !k[i - 4] ^ x ^ ((Z >> ((i - 4) % 62)) & 1) ^ 3;
-    }
-    Ok(k)
+    static SCHEDULE: OnceLock<Option<[u64; 72]>> = OnceLock::new();
+    SCHEDULE
+        .get_or_init(|| {
+            let raw = decode_hex(ARGUS_SIGN_KEY_HEX).ok()?;
+            if raw.len() != 32 {
+                return None;
+            }
+            let mut k = [0u64; 72];
+            for (i, slot) in k.iter_mut().take(4).enumerate() {
+                let off = i * 8;
+                *slot = u64::from_le_bytes([
+                    raw[off],
+                    raw[off + 1],
+                    raw[off + 2],
+                    raw[off + 3],
+                    raw[off + 4],
+                    raw[off + 5],
+                    raw[off + 6],
+                    raw[off + 7],
+                ]);
+            }
+            const Z: u64 = 0x3dc9_4c3a_046d_678b;
+            for i in 4..72 {
+                let mut x = k[i - 1].rotate_right(3) ^ k[i - 3];
+                x ^= x.rotate_right(1);
+                k[i] = !k[i - 4] ^ x ^ ((Z >> ((i - 4) % 62)) & 1) ^ 3;
+            }
+            Some(k)
+        })
+        .copied()
+        .ok_or_else(|| CoreError::new(ErrorCode::SignatureInvalid, "signer.argus.sign_key"))
 }
 
 fn simon_encrypt(plain: &mut [u8]) -> Result<(), CoreError> {
