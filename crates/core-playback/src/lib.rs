@@ -1070,12 +1070,26 @@ pub fn parse_v103_playback_response(
     let model = parsed_model
         .as_object()
         .ok_or(PlaybackError::InvalidResponse)?;
+    let fallback_api = if !fallback_api.is_empty() {
+        fallback_api
+    } else {
+        model.get("fallback_api").map(|value| fallback_api_value(value, 0)).unwrap_or_default()
+    };
     let video_id = flex_string_field(model, "video_id");
     let media_type = flex_string_field(model, "media_type");
     let duration_seconds = match model.get("video_duration") {
         None | Some(Value::Null) => 0,
         Some(value) => {
-            let number = value.as_f64().ok_or(PlaybackError::InvalidResponse)?;
+            let number = if let Some(number) = value.as_f64() {
+                number
+            } else if let Some(text) = value.as_str() {
+                let trimmed = text.trim();
+                if trimmed.is_empty() { 0.0 } else {
+                    trimmed.parse::<f64>().map_err(|_| PlaybackError::InvalidResponse)?
+                }
+            } else {
+                return Err(PlaybackError::InvalidResponse);
+            };
             if !number.is_finite() || number < 0.0 || number > f64::from(i32::MAX) {
                 return Err(PlaybackError::InvalidResponse);
             }
@@ -1116,14 +1130,17 @@ pub fn parse_v103_playback_response(
     }
 
     let mut streams = Vec::with_capacity(items.len());
+    let mut first_parse_error = None;
     for item in items {
-        let stream = parse_stream(item)?;
-        if !stream.url.is_empty() {
-            streams.push(stream);
+        match parse_stream(item) {
+            Ok(stream) => {
+                if !stream.url.is_empty() { streams.push(stream); }
+            }
+            Err(error) => if first_parse_error.is_none() { first_parse_error = Some(error); },
         }
     }
     if streams.is_empty() {
-        return Err(PlaybackError::InvalidResponse);
+        return Err(first_parse_error.unwrap_or(PlaybackError::InvalidResponse));
     }
     let has_non_special_codec = streams
         .iter()
@@ -1398,8 +1415,9 @@ fn parse_stream(item: Value) -> Result<PlaybackStreamCandidate, PlaybackError> {
     let backup_url = decoded_urls.get(1).cloned().unwrap_or_default();
 
     let encrypt_info = object.get("encrypt_info");
-    let info_object = encrypt_info.and_then(Value::as_object);
-    let encryption = info_object
+    let parsed_encrypt_info = encrypt_info.and_then(|value| parse_object_payload(value).ok());
+    let info_object = parsed_encrypt_info.as_ref().and_then(Value::as_object);
+    let mut encryption = info_object
         .map(|info| string_field(info, "encryption_method"))
         .filter(|value| !value.is_empty())
         .unwrap_or_else(|| string_field(object, "encryption_method"))
@@ -1409,9 +1427,11 @@ fn parse_stream(item: Value) -> Result<PlaybackStreamCandidate, PlaybackError> {
         .filter(|value| !value.is_empty())
         .unwrap_or_else(|| string_field(object, "spade_a"))
         .to_owned();
+    if encryption.is_empty() && !wrapped.is_empty() { encryption = "spade".to_owned(); }
     let encrypt_info_marker = match encrypt_info {
         None | Some(Value::Null) => false,
-        Some(Value::String(value)) => !value.is_empty(),
+        _ if info_object.is_some() => false,
+        Some(Value::String(value)) => !value.trim().is_empty(),
         Some(Value::Array(values)) => !values.is_empty(),
         Some(Value::Object(_)) => false,
         Some(_) => true,

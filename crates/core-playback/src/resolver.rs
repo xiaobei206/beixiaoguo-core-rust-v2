@@ -806,20 +806,12 @@ impl<'a, P: PlaybackProfile> PlaybackResolver<'a, P> {
                 Ok(response) => response,
                 Err(error) => {
                     let kind = error_kind(error, "request");
-                    diagnostics.push(attempt_record(
-                        route,
-                        attempt,
-                        "request",
-                        Some(kind),
-                        0,
-                        false,
-                        0,
-                    ));
+                    diagnostics.push(attempt_record(route, attempt, "request", Some(kind), 0, false, 0));
+                    if route == PlaybackRoute::VideoTab && attempt < attempts
+                        && matches!(kind, PlaybackFailureKind::Transport | PlaybackFailureKind::Timeout)
+                    { continue; }
                     return (
-                        RouteOutcome {
-                            candidate: None,
-                            failure: Some(failure(kind, Some(route), "request", 0)),
-                        },
+                        RouteOutcome { candidate: None, failure: Some(failure(kind, Some(route), "request", 0)) },
                         diagnostics,
                     );
                 }
@@ -842,7 +834,7 @@ impl<'a, P: PlaybackProfile> PlaybackResolver<'a, P> {
                 ));
                 if route == PlaybackRoute::VideoTab
                     && attempt < attempts
-                    && kind == PlaybackFailureKind::RouteUnavailable
+                    && matches!(kind, PlaybackFailureKind::RouteUnavailable | PlaybackFailureKind::Transport | PlaybackFailureKind::Timeout)
                 {
                     continue;
                 }
@@ -1353,6 +1345,14 @@ fn valid_fallback_api(raw: &str) -> bool {
         || host.ends_with(".fqnovel.com")
         || host == "snssdk.com"
         || host.ends_with(".snssdk.com")
+        || host == "bytedanceapi.com"
+        || host.ends_with(".bytedanceapi.com")
+        || host == "bytevcloudapi.com"
+        || host.ends_with(".bytevcloudapi.com")
+        || host == "toutiaoapi.com"
+        || host.ends_with(".toutiaoapi.com")
+        || host == "fanqienovel.com"
+        || host.ends_with(".fanqienovel.com")
 }
 
 fn fallback_url(raw: &str, variant: &str) -> Result<String, PlaybackError> {

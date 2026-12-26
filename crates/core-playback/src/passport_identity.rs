@@ -382,7 +382,10 @@ fn build_registration_request(
             base64_standard(&timestamp.to_le_bytes()),
         ),
         ("X-SS-Req-Ticket".to_owned(), now_unix_millis.to_string()),
-        ("X-SS-STUB".to_owned(), hex_lower(&Md5::digest(&body))),
+        (
+            "X-SS-STUB".to_owned(),
+            hex_lower(&Md5::digest(&body)).to_ascii_uppercase(),
+        ),
         (
             "X-Gorgon".to_owned(),
             passport_gorgon(&query, &body, timestamp, nonce),

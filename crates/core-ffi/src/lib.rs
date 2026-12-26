@@ -743,7 +743,7 @@ fn create_client(
         .map_err(api_error_from_core)?;
     let shared_active_requests = runtime.shared_active_requests();
     let handle = allocate_handle()?;
-    let playback_identity_cache = PlaybackIdentityCache::new(Duration::from_secs(15 * 60))
+    let playback_identity_cache = PlaybackIdentityCache::new(Duration::from_secs(2 * 60 * 60))
         .map_err(|_| {
             ApiError::new(
                 "internal_error",

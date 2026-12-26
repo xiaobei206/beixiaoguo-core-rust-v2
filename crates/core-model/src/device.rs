@@ -48,7 +48,7 @@ impl DeviceDescriptor {
         ];
         if required.iter().any(|value| {
             value.is_empty()
-                || value.len() > 64
+                || value.len() > 128
                 || value.chars().any(char::is_control)
                 || value.chars().any(|ch| matches!(ch, ';' | '(' | ')'))
         }) {
@@ -60,7 +60,7 @@ impl DeviceDescriptor {
 
         if !self.rom_version.is_empty()
             && (self.rom_version.trim().is_empty()
-                || self.rom_version.len() > 64
+                || self.rom_version.len() > 128
                 || self.rom_version.chars().any(char::is_control)
                 || self
                     .rom_version

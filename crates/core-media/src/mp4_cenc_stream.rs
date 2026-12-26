@@ -2443,10 +2443,12 @@ fn parse_fragment<R: Read + Seek>(
             .filter(|size| *size != 0)
             .unwrap_or(track.defaults.sample_size);
         let mut sample_ranges = Vec::new();
+        let mut trun_sample_counts = Vec::new();
         let mut previous_run_end = None;
         for trun in traf.children.iter().filter(|node| node.kind == *b"trun") {
             let (mut ranges, run_end) =
                 parse_trun(bytes, trun, base, previous_run_end, default_size)?;
+            trun_sample_counts.push(ranges.len());
             sample_ranges.append(&mut ranges);
             previous_run_end = Some(run_end);
             if sample_ranges.len() > MAX_SAMPLE_COUNT {
@@ -2479,7 +2481,7 @@ fn parse_fragment<R: Read + Seek>(
             file_length,
             protection,
             sample_ranges.len(),
-            None,
+            Some(&trun_sample_counts),
             metadata_patches,
         )?;
 

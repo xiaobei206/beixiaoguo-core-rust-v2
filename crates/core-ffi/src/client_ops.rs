@@ -777,17 +777,13 @@ impl Client {
         if self.closed.load(Ordering::Acquire) {
             return Err(ApiError::new("closed", "Client is closed."));
         }
-        let current_profile = current.as_mut().ok_or_else(|| {
-            ApiError::new(
-                "profile_changed",
-                "The active profile disappeared while this request was in flight.",
-            )
-        })?;
+        let Some(current_profile) = current.as_mut() else {
+            // Ignore stale cookies if the profile was reset while this read-only request was in flight.
+            return Ok(());
+        };
         if profile_identity_key(current_profile) != profile_identity_key(profile) {
-            return Err(ApiError::new(
-                "profile_changed",
-                "The active profile identity changed while this request was in flight.",
-            ));
+            // Never merge cookies from an old identity into a newly rotated profile.
+            return Ok(());
         }
         // Merge against the latest locked profile, never the stale request snapshot.
         merge_allowlisted_guest_cookies(current_profile, &response.headers)
@@ -1907,7 +1903,14 @@ impl Client {
         let protocol = V103CatalogProtocol::default();
         let mut profile = self.ensure_active_profile(false)?;
         let mut recovery_attempted = false;
-        let fallback_duration_ms = if options.cursor.is_empty() {
+        let caller_duration_ms = args
+            .get("duration_ms")
+            .or_else(|| args.get("durationMS"))
+            .and_then(Value::as_i64)
+            .filter(|value| *value > 0);
+        let fallback_duration_ms = if let Some(duration_ms) = caller_duration_ms {
+            duration_ms
+        } else if options.cursor.is_empty() {
             let detail_response = self.exchange_catalog(
                 &mut profile,
                 &mut recovery_attempted,
@@ -2143,7 +2146,16 @@ impl Client {
                 if !stream.protected {
                     continue;
                 }
-                if stream.hls || stream.dash {
+                let path_lower = stream
+                    .url
+                    .split(['?', '#'])
+                    .next()
+                    .unwrap_or_default()
+                    .to_ascii_lowercase();
+                let is_manifest_stream = stream.hls
+                    || path_lower.ends_with(".m3u8")
+                    || (stream.dash && path_lower.ends_with(".mpd"));
+                if is_manifest_stream {
                     cenc_key_failures.push(json!({
                         "definition": stream.definition,
                         "reason": "protected_container_not_supported_by_mp4_proxy"
@@ -2624,17 +2636,19 @@ impl SeriesBatchDeviceLifecycleHost for Client {
         headers: &[(String, String)],
     ) -> Result<(), CoreError> {
         let mut guard = lock_unpoison(&self.profile);
-        let current = guard.as_mut().ok_or_else(|| {
-            CoreError::new(
-                ErrorCode::DeviceRegistration,
-                "ffi.batch_cookie.profile_missing",
-            )
-        })?;
-        if profile_identity_key(current) != profile_identity_key(request_profile) {
+        if self.closed.load(Ordering::Acquire) {
             return Err(CoreError::new(
-                ErrorCode::DeviceRegistration,
-                "ffi.batch_cookie.profile_changed",
+                ErrorCode::Canceled,
+                "ffi.batch_cookie.client_closed",
             ));
+        }
+        let Some(current) = guard.as_mut() else {
+            // Ignore stale cookies if the profile was reset while this read-only request was in flight.
+            return Ok(());
+        };
+        if profile_identity_key(current) != profile_identity_key(request_profile) {
+            // Do not merge cookies from a concurrently superseded identity.
+            return Ok(());
         }
         merge_allowlisted_guest_cookies(current, headers)?;
         current.validate()?;

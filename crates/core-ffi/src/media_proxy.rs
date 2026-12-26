@@ -82,6 +82,8 @@ const PROXY_WORKER_COUNT: usize = 16;
 const MAX_ACTIVE_PROXY_STREAMS: usize = 16;
 const MAX_HEAD_BODY_BYTES: usize = 4096;
 const MAX_TIMEOUT_MS: u64 = 300_000;
+const PROXY_MEDIA_WRITE_TIMEOUT: Duration = Duration::from_secs(180);
+const LAZY_INDEX_WINDOW_BYTES: u64 = 4 * 1024 * 1024;
 const MAX_CACHED_CENC_KEYS: usize = 128;
 const MAX_METADATA_RANGE_CACHE_BYTES: usize = 2 * 1024 * 1024;
 // Independent from request/header timeout: slow media origins have a separate 30-second chunk-idle budget.
@@ -380,16 +382,27 @@ struct MultiStreamMediaSource {
     registry: Arc<Mutex<StreamRegistry>>,
 }
 
+impl MultiStreamMediaSource {
+    fn lookup_and_touch(&self, media_id: &str) -> Option<Arc<HostMediaSource>> {
+        let mut registry = lock_unpoison(&self.registry);
+        let source = registry
+            .streams
+            .get(media_id)
+            .map(|entry| Arc::clone(&entry.source))?;
+        registry.lru_order.retain(|id| id != media_id);
+        registry.lru_order.push_back(media_id.to_owned());
+        Some(source)
+    }
+}
+
 impl MediaSource for MultiStreamMediaSource {
     fn metadata(
         &self,
         media_id: &str,
         context: &OperationContext,
     ) -> Result<MediaMetadata, RpcError> {
-        let source = lock_unpoison(&self.registry)
-            .streams
-            .get(media_id)
-            .map(|entry| Arc::clone(&entry.source))
+        let source = self
+            .lookup_and_touch(media_id)
             .ok_or(RpcError::NotFound)?;
         source.metadata(media_id, context)
     }
@@ -409,10 +422,7 @@ impl MediaSource for MultiStreamMediaSource {
         range: ByteRange,
         context: &OperationContext,
     ) -> MediaStreamFuture {
-        let source = lock_unpoison(&self.registry)
-            .streams
-            .get(media_id)
-            .map(|entry| Arc::clone(&entry.source));
+        let source = self.lookup_and_touch(media_id);
         match source {
             Some(source) => source.open_stream(media_id, range, context),
             None => Box::pin(async { Err(RpcError::NotFound) }),
@@ -525,6 +535,7 @@ impl MediaProxyManager {
         let options = RpcServerOptions {
             io_chunk_bytes: PROXY_IO_CHUNK_BYTES,
             worker_count: PROXY_WORKER_COUNT,
+            write_timeout: PROXY_MEDIA_WRITE_TIMEOUT,
             ..RpcServerOptions::default()
         };
         let server =
@@ -1588,6 +1599,23 @@ impl MediaSource for HostMediaSource {
             if context.is_cancelled() || source.stream_cancel.is_cancelled() || native.is_closed() {
                 return Err(RpcError::Cancelled);
             }
+            let range_end_exclusive = range
+                .end_inclusive
+                .checked_add(1)
+                .ok_or(RpcError::InvalidRequest)?;
+            let is_lazy_index = metadata
+                .cenc_index
+                .as_ref()
+                .is_some_and(|index| index.is_lazy());
+            let initial_window_end = if is_lazy_index {
+                range_end_exclusive.min(range.start.saturating_add(LAZY_INDEX_WINDOW_BYTES))
+            } else {
+                range_end_exclusive
+            };
+            let initial_index_range = ByteRange {
+                start: range.start,
+                end_inclusive: initial_window_end.saturating_sub(1),
+            };
             let source_for_index = Arc::clone(&source);
             let metadata_for_index = metadata.clone();
             let context_for_index = context.clone();
@@ -1595,7 +1623,7 @@ impl MediaSource for HostMediaSource {
                 source_for_index.index_snapshot_for_range(
                     &metadata_for_index,
                     &context_for_index,
-                    range,
+                    initial_index_range,
                 )
             })
             .await
@@ -1717,11 +1745,19 @@ impl MediaSource for HostMediaSource {
                 }) as UpstreamByteStream);
             }
 
+            let lazy_window = is_lazy_index.then(|| LazyStreamWindow {
+                source: Arc::clone(&source),
+                metadata: metadata.clone(),
+                context: context.clone(),
+                window_end: initial_window_end,
+                range_end_exclusive,
+            });
             let state = NativeMediaStreamState {
                 upstream,
                 prefix: prefix.map(Bytes::from),
                 remaining: range.length(),
                 transform,
+                lazy_window,
                 cancellation: context.cancellation_token().clone(),
                 stream_cancel: source.stream_cancel.clone(),
                 close_token: native.close_token(),
@@ -1828,34 +1864,15 @@ impl MediaSource for HostMediaSource {
                                 .streamed_bytes
                                 .fetch_add(bytes.len() as u64, Ordering::Relaxed);
                         }
-                        if let Some(transform) = state.transform.as_mut() {
-                            if transform.next_chunk_needs_transform(bytes.len()) {
-                                let mut writable = match bytes.try_into_mut() {
-                                    Ok(mut_bytes) => mut_bytes,
-                                    Err(shared) => BytesMut::from(shared.as_ref()),
-                                };
-                                if let Err(error) = transform.transform_chunk(&mut writable) {
-                                    record_media_stream_error(
-                                        &state.diagnostics,
-                                        "stream_transform_failed",
-                                        "cenc_transform_chunk_failed",
-                                    );
-                                    state.done = true;
-                                    drop(state.upstream.take());
-                                    return Some((Err(error), state));
-                                }
-                                bytes = writable.freeze();
-                            } else if let Err(error) = transform.advance_clear(bytes.len()) {
-                                record_media_stream_error(
-                                    &state.diagnostics,
-                                    "stream_transform_failed",
-                                    "cenc_transform_chunk_failed",
-                                );
+                        bytes = match transform_stream_chunk(&mut state, bytes).await {
+                            Ok(transformed) => transformed,
+                            Err(error) => {
+                                record_media_stream_io_error(&state.diagnostics, &error);
                                 state.done = true;
                                 drop(state.upstream.take());
                                 return Some((Err(error), state));
                             }
-                        }
+                        };
                         return Some((Ok(bytes), state));
                     }
                 },
@@ -1892,11 +1909,20 @@ struct UpstreamRangeResponse {
     _client: reqwest::Client,
 }
 
+struct LazyStreamWindow {
+    source: Arc<HostMediaSource>,
+    metadata: CachedMediaMetadata,
+    context: OperationContext,
+    window_end: u64,
+    range_end_exclusive: u64,
+}
+
 struct NativeMediaStreamState {
     upstream: Option<UpstreamByteStream>,
     prefix: Option<Bytes>,
     remaining: u64,
     transform: Option<CencStreamTransform>,
+    lazy_window: Option<LazyStreamWindow>,
     cancellation: CancellationToken,
     stream_cancel: CancellationToken,
     close_token: CancellationToken,
@@ -1906,7 +1932,95 @@ struct NativeMediaStreamState {
     done: bool,
 }
 
-async fn next_upstream_chunk(state: &mut NativeMediaStreamState) -> Option<io::Result<Bytes>> {
+async fn transform_stream_chunk(
+    state: &mut NativeMediaStreamState,
+    mut bytes: Bytes,
+) -> io::Result<Bytes> {
+    if bytes.is_empty() {
+        return Ok(bytes);
+    }
+    if state.lazy_window.is_some() && state.transform.is_none() {
+        return Err(io::Error::new(io::ErrorKind::InvalidData, "lazy CENC window has no transform"));
+    }
+    let Some(transform) = state.transform.as_mut() else {
+        return Ok(bytes);
+    };
+    let chunk_len = bytes.len();
+    let fast_path = state.lazy_window.as_ref().is_none_or(|lazy| {
+        transform.position().saturating_add(chunk_len as u64) <= lazy.window_end
+    });
+    if fast_path {
+        if transform.next_chunk_needs_transform(chunk_len) {
+            let mut writable = match bytes.try_into_mut() {
+                Ok(value) => value,
+                Err(shared) => BytesMut::from(shared.as_ref()),
+            };
+            transform.transform_chunk(&mut writable)?;
+            bytes = writable.freeze();
+        } else {
+            transform.advance_clear(chunk_len)?;
+        }
+        return Ok(bytes);
+    }
+
+    let mut writable = match bytes.try_into_mut() {
+        Ok(value) => value,
+        Err(shared) => BytesMut::from(shared.as_ref()),
+    };
+    let mut offset = 0usize;
+    while offset < writable.len() {
+        let current_pos = state.transform.as_ref().map_or(0, CencStreamTransform::position);
+        let needs_reindex = state.lazy_window.as_ref().is_some_and(|lazy| current_pos >= lazy.window_end);
+        if needs_reindex {
+            let (source, metadata, context, next_end) = {
+                let lazy = state.lazy_window.as_ref().ok_or_else(|| io::Error::other("lazy window missing"))?;
+                let next_end = lazy.range_end_exclusive.min(current_pos.saturating_add(LAZY_INDEX_WINDOW_BYTES));
+                if next_end <= current_pos {
+                    return Err(io::Error::new(io::ErrorKind::InvalidData, "lazy window made no progress"));
+                }
+                (Arc::clone(&lazy.source), lazy.metadata.clone(), lazy.context.clone(), next_end)
+            };
+            let next_range = ByteRange { start: current_pos, end_inclusive: next_end - 1 };
+            let next_index = tokio::task::spawn_blocking(move || {
+                source.index_snapshot_for_range(&metadata, &context, next_range)
+            })
+            .await
+            .map_err(|_| io::Error::other("lazy media index worker failed"))?
+            .map_err(|error| match error {
+                RpcError::Cancelled => io::Error::new(io::ErrorKind::Interrupted, "lazy media indexing cancelled"),
+                _ => {
+                    record_media_stream_error(&state.diagnostics, "stream_range_index_failed", "lazy_window_index_failed");
+                    io::Error::other("lazy media window indexing failed")
+                }
+            })?
+            .ok_or_else(|| io::Error::other("lazy media index disappeared"))?;
+            let key = state.lazy_window.as_ref().and_then(|lazy| lazy.source.cenc_key.as_deref());
+            let next_transform = CencStreamTransform::new(next_index, key, current_pos)
+                .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error.to_string()))?;
+            state.transform = Some(next_transform);
+            if let Some(lazy) = state.lazy_window.as_mut() {
+                lazy.window_end = next_end;
+            }
+        }
+        let window_end = state.lazy_window.as_ref().map_or(
+            current_pos.saturating_add((writable.len() - offset) as u64),
+            |lazy| lazy.window_end,
+        );
+        let step = (writable.len() - offset)
+            .min(usize::try_from(window_end.saturating_sub(current_pos)).unwrap_or(usize::MAX));
+        if step == 0 {
+            return Err(io::Error::new(io::ErrorKind::InvalidData, "lazy window produced zero-length step"));
+        }
+        let transform = state.transform.as_mut().ok_or_else(|| {
+            io::Error::new(io::ErrorKind::InvalidData, "lazy window transform missing")
+        })?;
+        transform.transform_chunk(&mut writable[offset..offset + step])?;
+        offset += step;
+    }
+    Ok(writable.freeze())
+}
+
+async fn next_upstream_chunk(state: &mut NativeMediaStreamState) -> Option<io::Result<Bytes>>
     let cancellation = state.cancellation.clone();
     let stream_cancel = state.stream_cancel.clone();
     let close_token = state.close_token.clone();

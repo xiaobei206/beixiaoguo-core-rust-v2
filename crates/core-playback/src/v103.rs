@@ -804,6 +804,14 @@ fn valid_fallback_url(raw: &str) -> bool {
         || host.ends_with(".fqnovel.com")
         || host == "snssdk.com"
         || host.ends_with(".snssdk.com")
+        || host == "bytedanceapi.com"
+        || host.ends_with(".bytedanceapi.com")
+        || host == "bytevcloudapi.com"
+        || host.ends_with(".bytevcloudapi.com")
+        || host == "toutiaoapi.com"
+        || host.ends_with(".toutiaoapi.com")
+        || host == "fanqienovel.com"
+        || host.ends_with(".fanqienovel.com")
 }
 
 fn encode_query(pairs: &[(String, String)]) -> String {
