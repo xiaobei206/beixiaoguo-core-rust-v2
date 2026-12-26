@@ -76,16 +76,17 @@ const MEDIA_ID: &str = "stream";
 const MAX_URL_BYTES: usize = 8192;
 const MAX_MEDIA_BYTES: u64 = 64 * 1024 * 1024 * 1024;
 const RANGE_CHUNK_BYTES: usize = 512 * 1024;
-const MIN_METADATA_FETCH_BYTES: u64 = 16 * 1024;
+const MIN_METADATA_FETCH_BYTES: u64 = 32 * 1024;
 const PROXY_IO_CHUNK_BYTES: usize = 256 * 1024;
 const PROXY_WORKER_COUNT: usize = 16;
+const PROXY_MAX_CONCURRENT_OPERATIONS: usize = 64;
 const MAX_ACTIVE_PROXY_STREAMS: usize = 16;
 const MAX_HEAD_BODY_BYTES: usize = 4096;
 const MAX_TIMEOUT_MS: u64 = 300_000;
 const PROXY_MEDIA_WRITE_TIMEOUT: Duration = Duration::from_secs(180);
 const LAZY_INDEX_WINDOW_BYTES: u64 = 4 * 1024 * 1024;
 const MAX_CACHED_CENC_KEYS: usize = 128;
-const MAX_METADATA_RANGE_CACHE_BYTES: usize = 2 * 1024 * 1024;
+const MAX_METADATA_RANGE_CACHE_BYTES: usize = 4 * 1024 * 1024;
 // Independent from request/header timeout: slow media origins have a separate 30-second chunk-idle budget.
 const STREAM_CHUNK_IDLE_TIMEOUT_MS: u64 = 30_000;
 
@@ -537,7 +538,7 @@ impl MediaProxyManager {
         let local_address = server.local_addr().map_err(|_| MediaProxyError::Startup)?;
         let capability = server.capability_for_native_host();
         let runtime_limits = RuntimeLimits {
-            max_concurrent_operations: PROXY_WORKER_COUNT,
+            max_concurrent_operations: PROXY_MAX_CONCURRENT_OPERATIONS,
             ..RuntimeLimits::default()
         };
         let runtime = Runtime::new(runtime_limits, 8).map_err(|_| MediaProxyError::Startup)?;
@@ -1227,6 +1228,9 @@ impl HostMediaSource {
             .end_inclusive
             .checked_add(1)
             .ok_or(RpcError::InvalidRequest)?;
+        if !index.is_lazy() {
+            return Ok(Some(Arc::clone(index)));
+        }
         let mut reader = HostRangeReader {
             transport: Arc::clone(&self.transport),
             upstream_url: metadata.resolved_url.clone(),
@@ -1472,25 +1476,29 @@ impl MediaSource for HostMediaSource {
         let is_mp4 = self.is_mp4_media(&metadata);
         let (reader, content_type) = match (self.cenc_key.as_ref(), metadata.cenc_index) {
             (Some(key), Some(index)) => {
-                let index = index
-                    .index_for_range(&mut range_reader, 0..metadata.length)
-                    .map(Arc::new)
-                    .map_err(|error| {
-                        if context.is_cancelled()
-                            || self.stream_cancel.is_cancelled()
-                            || matches!(
-                                &error,
-                                core_media::MediaError::Io(source)
-                                    if source.kind() == io::ErrorKind::Interrupted
-                            )
-                        {
-                            return RpcError::Cancelled;
-                        }
-                        let mut diagnostic = lock_unpoison(&self.diagnostics);
-                        diagnostic.stage = "cenc_range_index_failed".to_owned();
-                        diagnostic.last_error = error.to_string();
-                        RpcError::InvalidRequest
-                    })?;
+                let index = if index.is_lazy() {
+                    index
+                        .index_for_range(&mut range_reader, 0..metadata.length)
+                        .map(Arc::new)
+                        .map_err(|error| {
+                            if context.is_cancelled()
+                                || self.stream_cancel.is_cancelled()
+                                || matches!(
+                                    &error,
+                                    core_media::MediaError::Io(source)
+                                        if source.kind() == io::ErrorKind::Interrupted
+                                )
+                            {
+                                return RpcError::Cancelled;
+                            }
+                            let mut diagnostic = lock_unpoison(&self.diagnostics);
+                            diagnostic.stage = "cenc_range_index_failed".to_owned();
+                            diagnostic.last_error = error.to_string();
+                            RpcError::InvalidRequest
+                        })?
+                } else {
+                    index
+                };
                 let content_type = if metadata.content_type == "application/octet-stream" {
                     "video/mp4".to_owned()
                 } else {
@@ -1506,25 +1514,29 @@ impl MediaSource for HostMediaSource {
                 )
             }
             (None, Some(index)) => {
-                let index = index
-                    .index_for_range(&mut range_reader, 0..metadata.length)
-                    .map(Arc::new)
-                    .map_err(|error| {
-                        if context.is_cancelled()
-                            || self.stream_cancel.is_cancelled()
-                            || matches!(
-                                &error,
-                                core_media::MediaError::Io(source)
-                                    if source.kind() == io::ErrorKind::Interrupted
-                            )
-                        {
-                            return RpcError::Cancelled;
-                        }
-                        let mut diagnostic = lock_unpoison(&self.diagnostics);
-                        diagnostic.stage = "mp4_range_index_failed".to_owned();
-                        diagnostic.last_error = error.to_string();
-                        RpcError::InvalidRequest
-                    })?;
+                let index = if index.is_lazy() {
+                    index
+                        .index_for_range(&mut range_reader, 0..metadata.length)
+                        .map(Arc::new)
+                        .map_err(|error| {
+                            if context.is_cancelled()
+                                || self.stream_cancel.is_cancelled()
+                                || matches!(
+                                    &error,
+                                    core_media::MediaError::Io(source)
+                                        if source.kind() == io::ErrorKind::Interrupted
+                                )
+                            {
+                                return RpcError::Cancelled;
+                            }
+                            let mut diagnostic = lock_unpoison(&self.diagnostics);
+                            diagnostic.stage = "mp4_range_index_failed".to_owned();
+                            diagnostic.last_error = error.to_string();
+                            RpcError::InvalidRequest
+                        })?
+                } else {
+                    index
+                };
                 let content_type = if metadata.content_type == "application/octet-stream" {
                     "video/mp4".to_owned()
                 } else {
@@ -1573,31 +1585,39 @@ impl MediaSource for HostMediaSource {
         let source = Arc::clone(&self);
         let context = context.clone();
         Box::pin(async move {
-            let source_for_probe = Arc::clone(&source);
-            let context_for_probe = context.clone();
-            let metadata = match tokio::task::spawn_blocking(move || {
-                source_for_probe.probe_and_index(&context_for_probe)
-            })
-            .await
-            {
-                Ok(Ok(metadata)) => metadata,
-                Ok(Err(error)) => {
-                    if !matches!(error, RpcError::Cancelled) {
-                        record_media_stream_error_if_empty(
-                            &source.diagnostics,
-                            "stream_probe_failed",
-                            upstream_open_error_code(&error),
-                        );
+            let cached_ready = lock_unpoison(&source.cached)
+                .clone()
+                .filter(|existing| existing.cenc_index.is_some() || existing.index_probed);
+            let metadata = match cached_ready {
+                Some(metadata) => metadata,
+                None => {
+                    let source_for_probe = Arc::clone(&source);
+                    let context_for_probe = context.clone();
+                    match tokio::task::spawn_blocking(move || {
+                        source_for_probe.probe_and_index(&context_for_probe)
+                    })
+                    .await
+                    {
+                        Ok(Ok(metadata)) => metadata,
+                        Ok(Err(error)) => {
+                            if !matches!(error, RpcError::Cancelled) {
+                                record_media_stream_error_if_empty(
+                                    &source.diagnostics,
+                                    "stream_probe_failed",
+                                    upstream_open_error_code(&error),
+                                );
+                            }
+                            return Err(error);
+                        }
+                        Err(_) => {
+                            record_media_stream_error_if_empty(
+                                &source.diagnostics,
+                                "stream_probe_failed",
+                                "media_index_worker_failed",
+                            );
+                            return Err(RpcError::Io(io::Error::other("media index worker failed")));
+                        }
                     }
-                    return Err(error);
-                }
-                Err(_) => {
-                    record_media_stream_error_if_empty(
-                        &source.diagnostics,
-                        "stream_probe_failed",
-                        "media_index_worker_failed",
-                    );
-                    return Err(RpcError::Io(io::Error::other("media index worker failed")));
                 }
             };
 
@@ -1610,38 +1630,44 @@ impl MediaSource for HostMediaSource {
                 .is_some_and(|index| index.is_lazy());
             let (initial_index_range, initial_window_end, range_end_exclusive) =
                 bounded_media_index_window(range, is_lazy_index)?;
-            let source_for_index = Arc::clone(&source);
-            let metadata_for_index = metadata.clone();
-            let context_for_index = context.clone();
-            let range_index = match tokio::task::spawn_blocking(move || {
-                source_for_index.index_snapshot_for_range(
-                    &metadata_for_index,
-                    &context_for_index,
-                    initial_index_range,
-                )
-            })
-            .await
-            {
-                Ok(Ok(index)) => index,
-                Ok(Err(error)) => {
-                    if !matches!(&error, RpcError::Cancelled) {
-                        record_media_stream_error(
-                            &source.diagnostics,
-                            "stream_range_index_failed",
-                            upstream_open_error_code(&error),
-                        );
+            let range_index = match metadata.cenc_index.as_ref() {
+                None => None,
+                Some(index) if !index.is_lazy() => Some(Arc::clone(index)),
+                Some(_) => {
+                    let source_for_index = Arc::clone(&source);
+                    let metadata_for_index = metadata.clone();
+                    let context_for_index = context.clone();
+                    match tokio::task::spawn_blocking(move || {
+                        source_for_index.index_snapshot_for_range(
+                            &metadata_for_index,
+                            &context_for_index,
+                            initial_index_range,
+                        )
+                    })
+                    .await
+                    {
+                        Ok(Ok(index)) => index,
+                        Ok(Err(error)) => {
+                            if !matches!(&error, RpcError::Cancelled) {
+                                record_media_stream_error(
+                                    &source.diagnostics,
+                                    "stream_range_index_failed",
+                                    upstream_open_error_code(&error),
+                                );
+                            }
+                            return Err(error);
+                        }
+                        Err(_) => {
+                            record_media_stream_error(
+                                &source.diagnostics,
+                                "stream_range_index_failed",
+                                "media_index_worker_failed",
+                            );
+                            return Err(RpcError::Io(io::Error::other(
+                                "media range index worker failed",
+                            )));
+                        }
                     }
-                    return Err(error);
-                }
-                Err(_) => {
-                    record_media_stream_error(
-                        &source.diagnostics,
-                        "stream_range_index_failed",
-                        "media_index_worker_failed",
-                    );
-                    return Err(RpcError::Io(io::Error::other(
-                        "media range index worker failed",
-                    )));
                 }
             };
             if let Some(index) = metadata.cenc_index.as_ref() {
