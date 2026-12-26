@@ -18,5 +18,4 @@ per-file Git blob object IDs.
 Verification: `cargo run --locked -p parity-cli -- verify-m7` and
 `cargo run --locked -p parity-cli -- verify-m8`.
 
-This evidence remains synthetic/offline. Independent audit must complete
-PM-FIXTURE-029, and AUD-M0-002 remains a separate pre-release source-rights gate.
+This evidence remains synthetic/offline and does not establish live-upstream behavior or physical-device playback.

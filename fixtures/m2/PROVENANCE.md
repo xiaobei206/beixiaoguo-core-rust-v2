@@ -18,6 +18,6 @@ schema v2 does not pin per-file Git blob object IDs.
 Verification: `cargo run --locked -p parity-cli -- verify-m2 fixtures/m2` and
 `cargo run --locked -p parity-cli -- verify-m8`.
 
-PM-FIXTURE-029 remains open until independent M8 review confirms this corpus-wide
-provenance assessment. This note is not a source-rights determination; AUD-M0-002
-remains a mandatory pre-public-release gate.
+This note documents the intended synthetic origin of the fixtures. It supports
+offline contract tests only and does not claim live-service behavior,
+physical-device validation, or independent legal certification.

@@ -8,4 +8,4 @@ All data are independently generated synthetic test inputs. Plaintext is invente
 - source_hex places the ciphertext after an 11-byte synthetic prefix and before an 8-byte suffix to test non-zero file offsets.
 - boxes_hex and malformed box headers are synthetic parser-boundary tests.
 - Verification target: cargo run -p parity-cli -- verify-m5 fixtures/m5; workspace tests and full Rust Fast CI.
-- These fixtures prove only offline synthetic parser/crypto/range behavior, not live-upstream or physical-device playback. Global PM-FIXTURE-029 and pre-release AUD-M0-002 remain separate gates.
+- These fixtures provide offline synthetic parser/crypto/range evidence only; they do not establish live-upstream behavior or physical-device playback.

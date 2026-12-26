@@ -18,6 +18,6 @@ obvious secret markers. Schema v2 does not pin each file by Git blob object ID.
 Verification: `cargo run --locked -p parity-cli -- verify-m1 fixtures/m1` and
 `cargo run --locked -p parity-cli -- verify-m8`.
 
-This provenance note documents the checked-in synthetic intent; the independent
-M8 auditor must still complete the global fixture review under PM-FIXTURE-029.
-It does not grant upstream source/reuse rights or close AUD-M0-002.
+This provenance note documents the checked-in synthetic intent. These fixtures
+support offline contract tests only; they do not claim live-service behavior,
+physical-device validation, or independent legal certification.

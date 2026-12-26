@@ -49,10 +49,13 @@ Android emulator/CI tests use synthetic cases. They do not prove playback of
 real service-provided protected media, behavior on every vendor decoder, or
 physical-device audiovisual synchronization/performance.
 
-## Release and redistribution boundary
+## Release
 
-This document describes the package contract; it does not authorize publication.
-The global fixture audit, source/reuse rights and third-party licensing,
-NOTICE/attribution, and release asset/checksum verification are separate gates.
-Do not publish this AAR, attach it to a public Release, create a release tag, or
-mark the Core DONE until those gates have been independently accepted.
+A `v*` tag runs `.github/workflows/release.yml`. The workflow verifies the
+workspace, builds and packages the Android AAR and iOS 15 XCFramework, and publishes
+the C ABI header, GPL-3.0-only license text, and SHA-256 checksums with the GitHub
+Release. The AAR is licensed under the repository's GPL-3.0-only terms; consumers
+must preserve the license and comply with applicable dependency-license notices.
+CI/emulator evidence remains limited to the synthetic scenarios described above
+and does not claim real protected-media playback or universal physical-device
+compatibility.

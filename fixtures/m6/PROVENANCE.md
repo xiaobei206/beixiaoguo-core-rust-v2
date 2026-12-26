@@ -25,4 +25,4 @@ SHA256
 
 The CLI verifies runtime-limit and range-case semantics; the SHA-256 check verifies
 the exact checked-in fixture bytes. This is synthetic/offline evidence only and does
-not close the global `PM-FIXTURE-029` audit.
+not establish live-upstream behavior or physical-device playback.

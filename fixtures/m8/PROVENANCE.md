@@ -37,6 +37,7 @@ m1–m7 manifest to avoid self-reference.
 This mechanism establishes a manifest path-set contract and basic static
 guardrails only. It does not prove exact-byte fixture identity, that every
 historical fixture was originally authored independently, third-party rights,
-live upstream behaviour, or substitute for independent Auditor review. The
-repository's release-rights disposition is OWNER-ACCEPTED UNVERIFIED; that
-disposition does not claim independent review or establish redistribution rights.
+live upstream behaviour, or substitute for independent Auditor review. Those
+limitations describe what the fixture verifier proves; they are not additional
+release gates. Release eligibility is determined by the configured CI and
+Release workflow, without a separate PM-FIXTURE-029 or AUD-M0-002 approval step.

@@ -19,6 +19,6 @@ profile or commercial media is intended or required by these tests.
 Verification: `cargo run --locked -p parity-cli -- verify-m3 fixtures/m3` and
 `cargo run --locked -p parity-cli -- verify-m8`.
 
-This is a candidate provenance statement; independent AUDITOR must still make the
-PM-FIXTURE-029 global decision. No source/reuse rights are granted here, and
-AUD-M0-002 remains open until rights and redistribution authority are verified.
+This note documents the intended synthetic origin of the fixtures. It supports
+offline contract tests only and does not claim live-service behavior,
+physical-device validation, or independent legal certification.

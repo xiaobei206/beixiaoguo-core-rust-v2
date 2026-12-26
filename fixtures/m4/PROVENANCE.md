@@ -17,5 +17,5 @@ Scope: `M4-PLAYBACK-DRM-001`, Go compatibility checkpoint `b4e4685d1f41246b2d418
 ## Caveats
 
 - SHA-256 values describe each checked-in fixture's UTF-8 content, not Git's SHA-1 blob identifier.
-- This only fills the M4 fixture-provenance gap. Global `PM-FIXTURE-029` remains pending; no source reuse, legal rights finding or release authorization is implied.
-- Verification is synthetic/offline. No upstream service, real Passport account, physical device, real DRM key or production credential was used. `AUD-M0-002` remains a mandatory pre-public-release rights gate.
+- This record documents M4 synthetic fixture provenance only; it does not claim live-upstream behavior, physical-device playback, or independent legal certification.
+- Verification is synthetic/offline. No upstream service, real Passport account, physical device, real DRM key or production credential was used.

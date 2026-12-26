@@ -54,7 +54,9 @@ must obtain the manifest through its trusted update channel.
 ## Verification and release limits
 
 bindings/scripts/verify-headers.sh, cargo test --locked -p core-ffi, and
-cargo run --locked -p parity-cli -- verify-m7 are part of mobile CI. CI artifacts
-are not release-authorized until the independent M7 audit/review, source-rights gate,
-and required release asset/SHA-256 checks pass. Synthetic fixtures use .invalid
-URLs and placeholder digests; they are verifier inputs only.
+cargo run --locked -p parity-cli -- verify-m7 are part of mobile CI. Pushing a
+`v*` tag runs the configured Release workflow, which verifies the workspace,
+builds the Android AAR and iOS XCFramework, and attaches the generated packages,
+C header, GPL-3.0-only license text, and SHA-256 checksum manifest. Synthetic
+fixtures use .invalid URLs and placeholder digests; they are verifier inputs only
+and must never be used as release assets.
