@@ -357,6 +357,7 @@ impl RpcServer {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn handle_request(
     request: Request<Incoming>,
     lease: OperationLease,
@@ -558,6 +559,7 @@ fn media_path_id(path: &str) -> Option<&str> {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn serve_media(
     method: &Method,
     media_id: String,
