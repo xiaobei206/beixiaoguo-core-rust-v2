@@ -2969,22 +2969,33 @@ mod tests {
             start: 0,
             end_inclusive: 10 * super::LAZY_INDEX_WINDOW_BYTES - 1,
         };
-        let (initial, initial_end, range_end) =
-            super::bounded_media_index_window(full_range, true).expect("first lazy window");
+        let initial_result = super::bounded_media_index_window(full_range, true);
+        assert!(initial_result.is_ok(), "first lazy window should be valid");
+        let Ok((initial, initial_end, range_end)) = initial_result else {
+            return;
+        };
         assert_eq!(initial.start, 0);
         assert_eq!(initial.end_inclusive + 1, super::LAZY_INDEX_WINDOW_BYTES);
         assert_eq!(initial_end, super::LAZY_INDEX_WINDOW_BYTES);
         assert_eq!(range_end, 10 * super::LAZY_INDEX_WINDOW_BYTES);
 
-        let (second, second_end) =
-            super::next_lazy_media_index_window(initial_end, range_end).expect("second window");
+        let second_result = super::next_lazy_media_index_window(initial_end, range_end);
+        assert!(second_result.is_ok(), "second lazy window should be valid");
+        let Ok((second, second_end)) = second_result else {
+            return;
+        };
         assert_eq!(second.start, initial.end_inclusive + 1);
         assert_eq!(second.end_inclusive + 1, 2 * super::LAZY_INDEX_WINDOW_BYTES);
         assert_eq!(second_end, 2 * super::LAZY_INDEX_WINDOW_BYTES);
 
-        let (final_window, final_end) =
-            super::next_lazy_media_index_window(9 * super::LAZY_INDEX_WINDOW_BYTES, range_end)
-                .expect("final window");
+        let final_result = super::next_lazy_media_index_window(
+            9 * super::LAZY_INDEX_WINDOW_BYTES,
+            range_end,
+        );
+        assert!(final_result.is_ok(), "final lazy window should be valid");
+        let Ok((final_window, final_end)) = final_result else {
+            return;
+        };
         assert_eq!(final_window.start, 9 * super::LAZY_INDEX_WINDOW_BYTES);
         assert_eq!(final_window.end_inclusive + 1, range_end);
         assert_eq!(final_end, range_end);
@@ -2993,8 +3004,11 @@ mod tests {
             start: 0,
             end_inclusive: super::LAZY_INDEX_WINDOW_BYTES / 2 - 1,
         };
-        let (short_index, short_end, short_total) =
-            super::bounded_media_index_window(short_range, true).expect("short explicit range");
+        let short_result = super::bounded_media_index_window(short_range, true);
+        assert!(short_result.is_ok(), "short explicit range should be valid");
+        let Ok((short_index, short_end, short_total)) = short_result else {
+            return;
+        };
         assert_eq!(short_index.end_inclusive, short_range.end_inclusive);
         assert_eq!(short_end, short_total);
         assert!(
