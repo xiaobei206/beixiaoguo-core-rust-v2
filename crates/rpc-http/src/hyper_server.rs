@@ -11,6 +11,7 @@ use std::future::Future;
 use std::io::{self, Read, Seek, SeekFrom};
 use std::net::SocketAddr;
 use std::pin::Pin;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::task::{Context, Poll};
 use std::time::Duration;
@@ -40,6 +41,22 @@ use super::{
 
 type ResponseBody = UnsyncBoxBody<Bytes, io::Error>;
 const MAX_HYPER_CONNECTIONS: usize = 64;
+const IDLE_KEEP_ALIVE_TIMEOUT: Duration = Duration::from_secs(30);
+
+struct ConnectionInFlightGuard(Arc<AtomicUsize>);
+
+impl ConnectionInFlightGuard {
+    fn enter(counter: Arc<AtomicUsize>) -> Self {
+        counter.fetch_add(1, Ordering::AcqRel);
+        Self(counter)
+    }
+}
+
+impl Drop for ConnectionInFlightGuard {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::AcqRel);
+    }
+}
 
 /// An I/O adapter that fails a connection when an individual socket write stalls.
 struct WriteTimeoutIo<T> {
@@ -47,6 +64,10 @@ struct WriteTimeoutIo<T> {
     timeout: Duration,
     pending_write_deadline: Option<tokio::time::Instant>,
     timer: Pin<Box<tokio::time::Sleep>>,
+    idle_read_timeout: Duration,
+    pending_idle_read_deadline: Option<tokio::time::Instant>,
+    idle_read_timer: Pin<Box<tokio::time::Sleep>>,
+    in_flight: Arc<AtomicUsize>,
 }
 
 impl<T> WriteTimeoutIo<T> {
@@ -56,6 +77,10 @@ impl<T> WriteTimeoutIo<T> {
             timeout,
             pending_write_deadline: None,
             timer: Box::pin(tokio::time::sleep(Duration::ZERO)),
+            idle_read_timeout: IDLE_KEEP_ALIVE_TIMEOUT,
+            pending_idle_read_deadline: None,
+            idle_read_timer: Box::pin(tokio::time::sleep(Duration::ZERO)),
+            in_flight: Arc::new(AtomicUsize::new(1)),
         }
     }
 
@@ -74,6 +99,32 @@ impl<T> WriteTimeoutIo<T> {
     fn end_write(&mut self) {
         self.pending_write_deadline = None;
     }
+
+    fn with_idle_read_timeout(
+        mut self,
+        timeout: Duration,
+        in_flight: Arc<AtomicUsize>,
+    ) -> Self {
+        self.idle_read_timeout = timeout;
+        self.in_flight = in_flight;
+        self
+    }
+
+    fn arm_and_poll_idle_read_timer(&mut self, cx: &mut Context<'_>) -> bool {
+        if self.pending_idle_read_deadline.is_none() {
+            let Some(deadline) = tokio::time::Instant::now().checked_add(self.idle_read_timeout)
+            else {
+                return true;
+            };
+            self.idle_read_timer.as_mut().reset(deadline);
+            self.pending_idle_read_deadline = Some(deadline);
+        }
+        self.idle_read_timer.as_mut().poll(cx).is_ready()
+    }
+
+    fn end_idle_read(&mut self) {
+        self.pending_idle_read_deadline = None;
+    }
 }
 
 impl<T: AsyncRead + AsyncWrite + Unpin> AsyncRead for WriteTimeoutIo<T> {
@@ -83,7 +134,26 @@ impl<T: AsyncRead + AsyncWrite + Unpin> AsyncRead for WriteTimeoutIo<T> {
         buffer: &mut ReadBuf<'_>,
     ) -> Poll<io::Result<()>> {
         let this = self.get_mut();
-        Pin::new(&mut this.inner).poll_read(cx, buffer)
+        match Pin::new(&mut this.inner).poll_read(cx, buffer) {
+            Poll::Ready(result) => {
+                this.end_idle_read();
+                Poll::Ready(result)
+            }
+            Poll::Pending => {
+                if this.in_flight.load(Ordering::Acquire) == 0 {
+                    if this.arm_and_poll_idle_read_timer(cx) {
+                        this.end_idle_read();
+                        return Poll::Ready(Err(io::Error::new(
+                            io::ErrorKind::TimedOut,
+                            "idle keep-alive connection timed out",
+                        )));
+                    }
+                } else {
+                    this.end_idle_read();
+                }
+                Poll::Pending
+            }
+        }
     }
 }
 
@@ -152,6 +222,7 @@ struct CancelOnDropStream {
     inner: MediaByteStream,
     context: OperationContext,
     _lease: OperationLease,
+    _in_flight: ConnectionInFlightGuard,
 }
 
 impl futures_util::Stream for CancelOnDropStream {
@@ -193,7 +264,8 @@ impl RpcServer {
         tokio_runtime.block_on(async move {
             let listener =
                 tokio::net::TcpListener::from_std(standard_listener).map_err(RpcError::Io)?;
-            let connection_slots = Arc::new(Semaphore::new(MAX_HYPER_CONNECTIONS));
+            let max_connections = options.worker_count.saturating_mul(4).clamp(1, MAX_HYPER_CONNECTIONS);
+            let connection_slots = Arc::new(Semaphore::new(max_connections));
             let mut connections = JoinSet::new();
             let mut accept_error = None;
             loop {
@@ -215,10 +287,14 @@ impl RpcServer {
                             let connection_write_timeout = connection_options.write_timeout;
                             connections.spawn(async move {
                                 let _connection_permit = connection_permit;
+                                let conn_in_flight = Arc::new(AtomicUsize::new(0));
+                                let service_in_flight = Arc::clone(&conn_in_flight);
                                 let service = service_fn(move |request| {
                                     let source = Arc::clone(&source);
                                     let runtime = connection_runtime.clone();
                                     let options = connection_options.clone();
+                                    let in_flight_guard =
+                                        ConnectionInFlightGuard::enter(Arc::clone(&service_in_flight));
                                     async move {
                                         let lease = match runtime.begin_operation() {
                                             Ok(lease) => lease,
@@ -234,6 +310,7 @@ impl RpcServer {
                                         let response = handle_request(
                                             request,
                                             lease,
+                                            in_flight_guard,
                                             source,
                                             runtime,
                                             options,
@@ -250,10 +327,13 @@ impl RpcServer {
                                     .max_buf_size(max_header_bytes.max(8 * 1024))
                                     .header_read_timeout(header_read_timeout)
                                     .serve_connection(
-                                        TokioIo::new(WriteTimeoutIo::new(
-                                            socket,
-                                            connection_write_timeout,
-                                        )),
+                                        TokioIo::new(
+                                            WriteTimeoutIo::new(socket, connection_write_timeout)
+                                                .with_idle_read_timeout(
+                                                    IDLE_KEEP_ALIVE_TIMEOUT,
+                                                    conn_in_flight,
+                                                ),
+                                        ),
                                         service,
                                     )
                                     .await;
@@ -284,6 +364,7 @@ impl RpcServer {
 async fn handle_request(
     request: Request<Incoming>,
     lease: OperationLease,
+    in_flight: ConnectionInFlightGuard,
     source: Arc<dyn MediaSource>,
     runtime: Runtime,
     options: RpcServerOptions,
@@ -379,8 +460,11 @@ async fn handle_request(
         .await
         {
             Ok(Ok(collected)) => collected.to_bytes(),
-            Ok(Err(_)) => {
+            Ok(Err(error)) if error.is::<http_body_util::LengthLimitError>() => {
                 return error_response(StatusCode::PAYLOAD_TOO_LARGE, "body_too_large", false, &[]);
+            }
+            Ok(Err(_)) => {
+                return error_response(StatusCode::BAD_REQUEST, "body_read_failed", false, &[]);
             }
             Err(_) => {
                 return error_response(
@@ -417,6 +501,7 @@ async fn handle_request(
             headers,
             context,
             lease,
+            in_flight,
             source,
             options,
         )
@@ -483,6 +568,7 @@ async fn serve_media(
     headers: HashMap<String, String>,
     context: OperationContext,
     lease: OperationLease,
+    in_flight: ConnectionInFlightGuard,
     source: Arc<dyn MediaSource>,
     options: RpcServerOptions,
 ) -> Response<ResponseBody> {
@@ -563,6 +649,7 @@ async fn serve_media(
                 inner: async_handle.stream,
                 context,
                 _lease: lease,
+                _in_flight: in_flight,
             };
             return response_with_body(
                 status,
@@ -651,6 +738,7 @@ async fn serve_media(
         inner: stream,
         context,
         _lease: lease,
+        _in_flight: in_flight,
     };
     response_with_body(
         status,
@@ -1052,6 +1140,7 @@ mod tests {
             inner: stream,
             context: context.clone(),
             _lease: lease,
+            _in_flight: ConnectionInFlightGuard::enter(Arc::new(AtomicUsize::new(0))),
         };
 
         assert_eq!(runtime.active_operations(), 1);
@@ -1065,7 +1154,7 @@ mod tests {
 #[cfg(test)]
 mod write_timeout_tests {
     use super::*;
-    use tokio::io::{AsyncWriteExt, duplex};
+    use tokio::io::{AsyncReadExt, AsyncWriteExt, duplex};
 
     #[tokio::test]
     async fn stalled_socket_write_is_cancelled_at_the_configured_deadline() {
@@ -1075,6 +1164,19 @@ mod write_timeout_tests {
         assert!(
             matches!(result, Err(ref error) if error.kind() == io::ErrorKind::TimedOut),
             "a reader that never drains the socket must time out; got {result:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn idle_read_times_out_when_no_request_is_in_flight() {
+        let (socket, _peer) = duplex(16);
+        let mut adapter = WriteTimeoutIo::new(socket, Duration::from_secs(1))
+            .with_idle_read_timeout(Duration::from_millis(20), Arc::new(AtomicUsize::new(0)));
+        let mut buffer = [0_u8; 1];
+        let result = adapter.read(&mut buffer).await;
+        assert!(
+            matches!(result, Err(ref error) if error.kind() == io::ErrorKind::TimedOut),
+            "idle keep-alive read must close after its deadline; got {result:?}"
         );
     }
 
