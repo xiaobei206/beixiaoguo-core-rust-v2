@@ -1324,7 +1324,6 @@ fn ascii_json(source: &str) -> String {
     }
     output
 }
-}
 
 fn response_json(value: Value) -> String {
     let json = match serde_json::to_string(&value) {
