@@ -264,8 +264,25 @@ public final class BeixiaoguoClient {
         try call("CatalogRankRows", ["cellID": cellID, "offset": offset])
     }
     public func getSeriesDetail(seriesID: String) throws -> String { try call("GetSeriesDetail", ["seriesID": seriesID]) }
-    public func listDanmaku(seriesID: String, episodeID: String, cursor: String, startMS: Int64, pageSize: Int32) throws -> String {
-        try call("ListDanmaku", ["seriesID": seriesID, "episodeID": episodeID, "cursor": cursor, "startMS": startMS, "pageSize": pageSize])
+    public func listDanmaku(
+        seriesID: String,
+        episodeID: String,
+        cursor: String,
+        startMS: Int64,
+        pageSize: Int32,
+        durationMS: Int64? = nil
+    ) throws -> String {
+        var arguments: [String: Any] = [
+            "seriesID": seriesID,
+            "episodeID": episodeID,
+            "cursor": cursor,
+            "startMS": startMS,
+            "pageSize": pageSize
+        ]
+        if let durationMS, durationMS > 0 {
+            arguments["durationMS"] = durationMS
+        }
+        return try call("ListDanmaku", arguments)
     }
     public func catalogAlbum(albumID: String) throws -> String { try call("CatalogAlbum", ["albumID": albumID]) }
     public func ensureActiveDevice() throws -> String { try call("EnsureActiveDevice") }

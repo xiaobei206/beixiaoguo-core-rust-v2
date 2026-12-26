@@ -396,6 +396,20 @@ fn bounded_request_nonce(value: u32) -> u32 {
 
 const ACTIVE_CHECK_TTL_MS: u64 = 60_000;
 const HEARTBEAT_INTERVAL_MS: i64 = 24 * 60 * 60 * 1000;
+const HEARTBEAT_RETRY_COOLDOWN_MS: i64 = 10 * 60 * 1000;
+
+fn heartbeat_retry_is_due(
+    now_ms: i64,
+    last_heartbeat_at: i64,
+    last_attempt_at: i64,
+    force: bool,
+) -> bool {
+    force
+        || ((last_attempt_at == 0
+            || now_ms.saturating_sub(last_attempt_at) >= HEARTBEAT_RETRY_COOLDOWN_MS)
+            && (last_heartbeat_at == 0
+                || now_ms.saturating_sub(last_heartbeat_at) >= HEARTBEAT_INTERVAL_MS))
+}
 
 fn get_field_compat<'a>(
     map: &'a serde_json::Map<String, Value>,
@@ -966,10 +980,12 @@ impl Client {
 
         let heartbeat_due = allow_heartbeat
             && was_registered
-            && (force
-                || profile.last_device_heartbeat_at == 0
-                || now_ms.saturating_sub(profile.last_device_heartbeat_at)
-                    >= HEARTBEAT_INTERVAL_MS);
+            && heartbeat_retry_is_due(
+                now_ms,
+                profile.last_device_heartbeat_at,
+                profile.last_device_heartbeat_attempt_at,
+                force,
+            );
         if heartbeat_due {
             let attempt_time = Self::timestamp_ms()?;
             let baseline = profile.clone();
@@ -2619,8 +2635,12 @@ impl SeriesBatchDeviceLifecycleHost for Client {
             lock_unpoison(&self.recently_recovered_identity).as_ref() == Some(&recovery_identity);
         let heartbeat_due = was_registered
             && !just_recovered
-            && (active.last_device_heartbeat_at == 0
-                || now_ms.saturating_sub(active.last_device_heartbeat_at) >= HEARTBEAT_INTERVAL_MS);
+            && heartbeat_retry_is_due(
+                now_ms,
+                active.last_device_heartbeat_at,
+                active.last_device_heartbeat_attempt_at,
+                false,
+            );
         if heartbeat_due {
             let mut attempted = active.clone();
             attempted.last_device_heartbeat_attempt_at = now_ms;
@@ -3407,5 +3427,40 @@ mod mobile_argument_tests {
 
         crate::invoke_close(handle, 1_000)?;
         Ok(())
+    }
+}
+
+
+#[cfg(test)]
+mod heartbeat_retry_regressions {
+    use super::{HEARTBEAT_RETRY_COOLDOWN_MS, heartbeat_retry_is_due};
+
+    #[test]
+    fn failed_heartbeat_is_cooled_down_but_force_bypasses_it() {
+        let last_attempt = 1_800_000_000_000_i64;
+        assert!(!heartbeat_retry_is_due(
+            last_attempt + 30_000,
+            0,
+            last_attempt,
+            false
+        ));
+        assert!(heartbeat_retry_is_due(
+            last_attempt + HEARTBEAT_RETRY_COOLDOWN_MS,
+            0,
+            last_attempt,
+            false
+        ));
+        assert!(heartbeat_retry_is_due(
+            last_attempt + 30_000,
+            0,
+            last_attempt,
+            true
+        ));
+        assert!(!heartbeat_retry_is_due(
+            last_attempt + HEARTBEAT_RETRY_COOLDOWN_MS,
+            last_attempt + HEARTBEAT_RETRY_COOLDOWN_MS - 1,
+            last_attempt,
+            false
+        ));
     }
 }

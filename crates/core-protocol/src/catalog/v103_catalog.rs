@@ -586,9 +586,8 @@ impl V103CatalogProtocol {
             if !seen_set.insert(id.clone()) {
                 continue;
             }
-            item.position = options
-                .seen
-                .len()
+            let base_position = options.offset.max(options.seen.len());
+            item.position = base_position
                 .saturating_add(items.len())
                 .saturating_add(1);
             items.push(item);
@@ -2272,7 +2271,19 @@ impl V103CatalogProtocol {
 }
 
 fn series_detail_json_int(value: Option<&Value>, op: &str) -> Result<i64, CoreError> {
-    Ok(integer(value).map_err(|_| protocol(op))?.unwrap_or(0))
+    match value {
+        None | Some(Value::Null) => Ok(0),
+        Some(Value::Number(number)) => number.as_i64().ok_or_else(|| protocol(op)),
+        Some(Value::String(text)) => {
+            let trimmed = text.trim();
+            if trimmed.is_empty() {
+                Ok(0)
+            } else {
+                trimmed.parse::<i64>().map_err(|_| protocol(op))
+            }
+        }
+        _ => Err(protocol(op)),
+    }
 }
 fn series_detail_wire_int(
     value: Option<&Value>,
@@ -4484,7 +4495,7 @@ fn validate_category_landing_page(
         || result.category_name.len() > CATEGORY_TEXT_LIMIT
         || has_control_chars(&result.category_name)
         || result.description.len() > 2048
-        || has_control_chars(&result.description)
+        || has_disallowed_control_chars(&result.description)
         || result.filters.len() > CATEGORY_FILTER_GROUP_LIMIT
         || result.items.len() > CATEGORY_ITEM_LIMIT
     {

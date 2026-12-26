@@ -173,8 +173,35 @@ class BeixiaoguoClient internal constructor(
     fun catalogRankRows(cellID: String, offset: Int): String =
         call("CatalogRankRows", "cellID" to cellID, "offset" to offset)
     fun getSeriesDetail(seriesID: String): String = call("GetSeriesDetail", "seriesID" to seriesID)
-    fun listDanmaku(seriesID: String, episodeID: String, cursor: String, startMS: Long, pageSize: Int): String =
-        call("ListDanmaku", "seriesID" to seriesID, "episodeID" to episodeID, "cursor" to cursor, "startMS" to startMS, "pageSize" to pageSize)
+    @JvmOverloads
+    fun listDanmaku(
+        seriesID: String,
+        episodeID: String,
+        cursor: String,
+        startMS: Long,
+        pageSize: Int,
+        durationMS: Long = 0L
+    ): String =
+        if (durationMS > 0L) {
+            call(
+                "ListDanmaku",
+                "seriesID" to seriesID,
+                "episodeID" to episodeID,
+                "cursor" to cursor,
+                "startMS" to startMS,
+                "pageSize" to pageSize,
+                "durationMS" to durationMS
+            )
+        } else {
+            call(
+                "ListDanmaku",
+                "seriesID" to seriesID,
+                "episodeID" to episodeID,
+                "cursor" to cursor,
+                "startMS" to startMS,
+                "pageSize" to pageSize
+            )
+        }
     fun catalogAlbum(albumID: String): String = call("CatalogAlbum", "albumID" to albumID)
     fun ensureActiveDevice(): String = call("EnsureActiveDevice")
     fun resolvePlayback(episodeID: String, optionsJSON: String): String =

@@ -3908,3 +3908,81 @@ mod audit_pagination_regressions {
         Ok(())
     }
 }
+
+
+#[cfg(test)]
+mod reported_p2_regressions {
+    use super::{
+        CatalogShortRankItem, CatalogShortRankResolvedOptions, CatalogShortRankResponse,
+        V103CatalogProtocol,
+    };
+    use serde_json::{Value, json};
+
+    #[test]
+    fn short_rank_positions_advance_after_the_sliding_seen_window() 
+    -> Result<(), Box<dyn std::error::Error>> {
+        let resolved = CatalogShortRankResolvedOptions {
+            content: "all".to_owned(),
+            board: String::new(),
+            offset: 320,
+            seen: (1..=300)
+                .map(|id| format!("7100000000000{id:04}"))
+                .collect(),
+            session: "session-01".to_owned(),
+        };
+        let response = CatalogShortRankResponse {
+            items: (301..=303)
+                .enumerate()
+                .map(|(index, id)| CatalogShortRankItem {
+                    position: index + 1,
+                    series_id: format!("7100000000000{id:04}"),
+                    title: format!("series-{id}"),
+                    ..CatalogShortRankItem::default()
+                })
+                .collect(),
+            ..CatalogShortRankResponse::default()
+        };
+        let page = V103CatalogProtocol::build_short_rank_page(&response, &resolved)?;
+        assert_eq!(
+            page.items.iter().map(|item| item.position).collect::<Vec<_>>(),
+            vec![321, 322, 323]
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn series_detail_accepts_numeric_string_fields()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let mut body: Value = serde_json::from_slice(include_bytes!(
+            "../../../../fixtures/m3/series_detail_response.json"
+        ))?;
+        body["data"]["video_data"]["episode_cnt"] = json!("80");
+        body["data"]["video_data"]["create_time"] = json!(" 1796380000 ");
+        body["data"]["video_data"]["video_list"][0]["vid_index"] = json!("0");
+        body["data"]["video_data"]["video_list"][1]["vid_index"] = json!("1");
+
+        let detail = V103CatalogProtocol::default()
+            .parse_series_detail_response(200, &serde_json::to_vec(&body)?)?;
+        assert_eq!(detail.item.episode_count, 80);
+        assert_eq!(detail.created_at_unix, 1_796_380_000);
+        assert_eq!(
+            detail.episodes.iter().map(|episode| episode.number).collect::<Vec<_>>(),
+            vec![1, 2]
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn category_landing_accepts_multiline_description()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let mut body: Value = serde_json::from_slice(include_bytes!(
+            "../../../../fixtures/m3/category_landing_response.json"
+        ))?;
+        body["data"]["category"]["description"] = json!("first line\\nsecond line");
+
+        let (landing, _) = V103CatalogProtocol::default()
+            .parse_category_landing_response(200, &serde_json::to_vec(&body)?)?;
+        assert_eq!(landing.description, "first line\\nsecond line");
+        Ok(())
+    }
+}

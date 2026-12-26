@@ -976,10 +976,22 @@ fn extract_v103_fallback_candidate(body: &[u8], episode_id: &str) -> Option<Play
     }
     let data = envelope_object.get("data")?.as_object()?;
     let entry = select_episode_entry(data, episode_id).ok()?;
-    let fallback_api = entry
+    let mut fallback_api = entry
         .get("fallback_api")
         .map(|value| fallback_api_value(value, 0))
         .unwrap_or_default();
+    if fallback_api.is_empty() {
+        if let Some(model_value) = entry.get("video_model") {
+            if let Ok(parsed_model) = parse_object_payload(model_value) {
+                if let Some(model) = parsed_model.as_object() {
+                    fallback_api = model
+                        .get("fallback_api")
+                        .map(|value| fallback_api_value(value, 0))
+                        .unwrap_or_default();
+                }
+            }
+        }
+    }
     if fallback_api.is_empty() {
         return None;
     }
@@ -1626,9 +1638,17 @@ fn parse_expiry(value: Option<&Value>) -> Result<i64, PlaybackError> {
         return Ok(number);
     }
     if let Some(text) = value.as_str() {
-        return text
+        let trimmed = text.trim();
+        if trimmed.is_empty() {
+            return Ok(0);
+        }
+        let parsed = trimmed
             .parse::<i64>()
-            .map_err(|_| PlaybackError::InvalidResponse);
+            .map_err(|_| PlaybackError::InvalidResponse)?;
+        if parsed < 0 {
+            return Err(PlaybackError::InvalidResponse);
+        }
+        return Ok(parsed);
     }
     Err(PlaybackError::InvalidResponse)
 }
@@ -1934,6 +1954,42 @@ mod tests {
         let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join("../../fixtures/m4/dynamic_dash_response.json");
         Ok(std::fs::read_to_string(path)?)
+    }
+
+    #[test]
+    fn nested_video_model_fallback_survives_no_compatible_stream()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let mut body: Value = serde_json::from_str(&fixture_text()?)?;
+        let fallback_api = "https://vod.invalid/playback?token=synthetic";
+        body["data"]["video_model"]["fallback_api"] = Value::String(fallback_api.to_owned());
+        body["data"]["video_model"]["dynamic_video"]["dynamic_video_list"][0]["video_meta"]
+            ["codec_type"] = Value::String("bytevc2".to_owned());
+
+        let outcome = super::parse_v103_playback_response_outcome(
+            &serde_json::to_vec(&body)?,
+            "video-m4-001",
+        );
+        assert_eq!(outcome.error, Some(PlaybackError::NoCompatibleStream));
+        assert_eq!(
+            outcome.candidate.as_ref().map(|candidate| candidate.fallback_api.as_str()),
+            Some(fallback_api)
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn parse_expiry_accepts_empty_and_trimmed_strings_but_rejects_negative()
+    -> Result<(), Box<dyn std::error::Error>> {
+        assert_eq!(super::parse_expiry(Some(&Value::String(String::new()))), Ok(0));
+        assert_eq!(
+            super::parse_expiry(Some(&Value::String(" 1800000000 ".to_owned()))),
+            Ok(1_800_000_000)
+        );
+        assert_eq!(
+            super::parse_expiry(Some(&Value::String("-1".to_owned()))),
+            Err(PlaybackError::InvalidResponse)
+        );
+        Ok(())
     }
 
     #[test]

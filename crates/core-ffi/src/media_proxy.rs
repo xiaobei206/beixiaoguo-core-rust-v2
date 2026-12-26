@@ -406,11 +406,7 @@ impl MediaSource for MultiStreamMediaSource {
     }
 
     fn open(&self, media_id: &str, context: &OperationContext) -> Result<MediaHandle, RpcError> {
-        let source = lock_unpoison(&self.registry)
-            .streams
-            .get(media_id)
-            .map(|entry| Arc::clone(&entry.source))
-            .ok_or(RpcError::NotFound)?;
+        let source = self.lookup_and_touch(media_id).ok_or(RpcError::NotFound)?;
         source.open(media_id, context)
     }
 
@@ -948,6 +944,15 @@ fn upstream_open_error_code(error: &RpcError) -> &'static str {
 }
 
 fn record_media_stream_io_error(diagnostics: &Arc<Mutex<ProxyDiagnosticState>>, error: &io::Error) {
+    {
+        let diagnostic = lock_unpoison(diagnostics);
+        if matches!(
+            diagnostic.last_error.as_str(),
+            "lazy_window_index_failed" | "cenc_transform_chunk_failed" | "cenc_transform_init_failed"
+        ) {
+            return;
+        }
+    }
     let code = match error.kind() {
         io::ErrorKind::Interrupted => return,
         io::ErrorKind::TimedOut => "upstream_chunk_idle_timeout",
@@ -1854,7 +1859,6 @@ impl MediaSource for HostMediaSource {
                         bytes = match transform_stream_chunk(&mut state, bytes).await {
                             Ok(transformed) => transformed,
                             Err(error) => {
-                                record_media_stream_io_error(&state.diagnostics, &error);
                                 state.done = true;
                                 drop(state.upstream.take());
                                 return Some((Err(error), state));
@@ -1994,10 +1998,22 @@ async fn transform_stream_chunk(
                 Ok(value) => value,
                 Err(shared) => BytesMut::from(shared.as_ref()),
             };
-            transform.transform_chunk(&mut writable)?;
+            if let Err(error) = transform.transform_chunk(&mut writable) {
+                record_media_stream_error(
+                    &state.diagnostics,
+                    "stream_transform_failed",
+                    "cenc_transform_chunk_failed",
+                );
+                return Err(error);
+            }
             bytes = writable.freeze();
-        } else {
-            transform.advance_clear(chunk_len)?;
+        } else if let Err(error) = transform.advance_clear(chunk_len) {
+            record_media_stream_error(
+                &state.diagnostics,
+                "stream_transform_failed",
+                "cenc_transform_chunk_failed",
+            );
+            return Err(error);
         }
         return Ok(bytes);
     }
@@ -2017,6 +2033,15 @@ async fn transform_stream_chunk(
             .as_ref()
             .is_some_and(|lazy| current_pos >= lazy.window_end);
         if needs_reindex {
+            if state.cancellation.is_cancelled()
+                || state.stream_cancel.is_cancelled()
+                || state.close_token.is_cancelled()
+            {
+                return Err(io::Error::new(
+                    io::ErrorKind::Interrupted,
+                    "lazy media indexing cancelled",
+                ));
+            }
             let (source, metadata, context, next_range, next_end) = {
                 let lazy = state
                     .lazy_window
@@ -2060,8 +2085,17 @@ async fn transform_stream_chunk(
                 .lazy_window
                 .as_ref()
                 .and_then(|lazy| lazy.source.cenc_key.as_deref());
-            let next_transform = CencStreamTransform::new(next_index, key, current_pos)
-                .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error.to_string()))?;
+            let next_transform = match CencStreamTransform::new(next_index, key, current_pos) {
+                Ok(transform) => transform,
+                Err(error) => {
+                    record_media_stream_error(
+                        &state.diagnostics,
+                        "stream_transform_failed",
+                        "cenc_transform_init_failed",
+                    );
+                    return Err(io::Error::new(io::ErrorKind::InvalidData, error.to_string()));
+                }
+            };
             state.transform = Some(next_transform);
             if let Some(lazy) = state.lazy_window.as_mut() {
                 lazy.window_end = next_end;
@@ -2082,7 +2116,14 @@ async fn transform_stream_chunk(
         let transform = state.transform.as_mut().ok_or_else(|| {
             io::Error::new(io::ErrorKind::InvalidData, "lazy window transform missing")
         })?;
-        transform.transform_chunk(&mut writable[offset..offset + step])?;
+        if let Err(error) = transform.transform_chunk(&mut writable[offset..offset + step]) {
+            record_media_stream_error(
+                &state.diagnostics,
+                "stream_transform_failed",
+                "cenc_transform_chunk_failed",
+            );
+            return Err(error);
+        }
         offset += step;
     }
     Ok(writable.freeze())
@@ -4054,5 +4095,35 @@ mod native_stream_integration_tests {
         );
         let _ = runtime.close(Duration::from_secs(1));
         stream_cancel.cancel();
+    }
+}
+
+
+#[cfg(test)]
+mod stream_diagnostic_regressions {
+    use super::{
+        ProxyDiagnosticState, lock_unpoison, record_media_stream_error,
+        record_media_stream_io_error,
+    };
+    use std::io;
+    use std::sync::{Arc, Mutex};
+
+    #[test]
+    fn specific_transform_diagnostics_are_not_relabelled_as_upstream_io_errors() {
+        for (stage, code) in [
+            ("stream_range_index_failed", "lazy_window_index_failed"),
+            ("stream_transform_failed", "cenc_transform_chunk_failed"),
+            ("stream_transform_failed", "cenc_transform_init_failed"),
+        ] {
+            let diagnostics = Arc::new(Mutex::new(ProxyDiagnosticState::default()));
+            record_media_stream_error(&diagnostics, stage, code);
+            record_media_stream_io_error(
+                &diagnostics,
+                &io::Error::new(io::ErrorKind::InvalidData, "synthetic transform failure"),
+            );
+            let snapshot = lock_unpoison(&diagnostics);
+            assert_eq!(snapshot.stage, stage);
+            assert_eq!(snapshot.last_error, code);
+        }
     }
 }
