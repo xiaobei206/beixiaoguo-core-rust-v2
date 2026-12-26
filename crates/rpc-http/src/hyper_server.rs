@@ -11,8 +11,8 @@ use std::future::Future;
 use std::io::{self, Read, Seek, SeekFrom};
 use std::net::SocketAddr;
 use std::pin::Pin;
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::task::{Context, Poll};
 use std::time::Duration;
 
@@ -100,11 +100,7 @@ impl<T> WriteTimeoutIo<T> {
         self.pending_write_deadline = None;
     }
 
-    fn with_idle_read_timeout(
-        mut self,
-        timeout: Duration,
-        in_flight: Arc<AtomicUsize>,
-    ) -> Self {
+    fn with_idle_read_timeout(mut self, timeout: Duration, in_flight: Arc<AtomicUsize>) -> Self {
         self.idle_read_timeout = timeout;
         self.in_flight = in_flight;
         self
