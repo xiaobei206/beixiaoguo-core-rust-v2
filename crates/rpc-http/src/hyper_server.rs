@@ -572,20 +572,28 @@ async fn serve_media(
 ) -> Response<ResponseBody> {
     let is_head = method == Method::HEAD;
     let requested_range = headers.get("range").cloned();
-    let source_for_metadata = Arc::clone(&source);
-    let context_for_metadata = context.clone();
-    let media_id_for_metadata = media_id.clone();
-    let metadata = match tokio::task::spawn_blocking(move || {
-        source_for_metadata.metadata(&media_id_for_metadata, &context_for_metadata)
-    })
-    .await
-    {
-        Ok(Ok(metadata)) => metadata,
-        Ok(Err(RpcError::NotFound)) => {
-            return error_response(StatusCode::NOT_FOUND, "media_not_found", is_head, &[]);
+    let metadata = if let Some(metadata) = source.cached_metadata(&media_id) {
+        metadata
+    } else {
+        let source_for_metadata = Arc::clone(&source);
+        let context_for_metadata = context.clone();
+        let media_id_for_metadata = media_id.clone();
+        match tokio::task::spawn_blocking(move || {
+            source_for_metadata.metadata(&media_id_for_metadata, &context_for_metadata)
+        })
+        .await
+        {
+            Ok(Ok(metadata)) => metadata,
+            Ok(Err(RpcError::NotFound)) => {
+                return error_response(StatusCode::NOT_FOUND, "media_not_found", is_head, &[]);
+            }
+            Ok(Err(RpcError::Cancelled)) => {
+                return empty_response(StatusCode::SERVICE_UNAVAILABLE);
+            }
+            _ => {
+                return error_response(StatusCode::BAD_GATEWAY, "media_unavailable", is_head, &[]);
+            }
         }
-        Ok(Err(RpcError::Cancelled)) => return empty_response(StatusCode::SERVICE_UNAVAILABLE),
-        _ => return error_response(StatusCode::BAD_GATEWAY, "media_unavailable", is_head, &[]),
     };
     let length = metadata.length;
     let content_type = metadata.content_type;
