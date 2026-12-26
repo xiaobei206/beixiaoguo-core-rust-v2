@@ -2578,6 +2578,7 @@ fn validate_sample_ranges(
     file_length: u64,
 ) -> Result<(), MediaError> {
     let mut previous_end = 0u64;
+    let mut last_media_index = 0usize;
     for sample in samples {
         if sample.size == 0 || sample.size > MAX_SAMPLE_SIZE {
             return Err(MediaError::LimitExceeded("encrypted sample size"));
@@ -2591,13 +2592,20 @@ fn validate_sample_ranges(
                 "encrypted sample ranges overlap or exceed the media source",
             ));
         }
-        if !media_ranges
-            .iter()
-            .any(|range| sample.offset >= range.start && end <= range.end)
-        {
-            return Err(MediaError::InvalidBox(
-                "encrypted sample is outside every mdat box",
-            ));
+        let in_last = media_ranges
+            .get(last_media_index)
+            .is_some_and(|range| sample.offset >= range.start && end <= range.end);
+        if !in_last {
+            if let Some(matched) = media_ranges
+                .iter()
+                .position(|range| sample.offset >= range.start && end <= range.end)
+            {
+                last_media_index = matched;
+            } else {
+                return Err(MediaError::InvalidBox(
+                    "encrypted sample is outside every mdat box",
+                ));
+            }
         }
         validate_subsample_layout(sample.size, &sample.encryption)?;
         previous_end = end;
@@ -2630,8 +2638,7 @@ fn validate_subsample_layout(
             "CENC subsample sizes do not cover the complete sample",
         ));
     }
-    let cipher = CencCipher::new(&[0u8; AES_BLOCK_BYTES], &encryption.iv)?;
-    cipher.validate_range(0, encrypted)
+    CencCipher::validate_iv_range(&encryption.iv, 0, encrypted)
 }
 
 fn is_cenc_aux_box(bytes: &[u8], info: &crate::BoxInfo) -> Result<bool, MediaError> {
