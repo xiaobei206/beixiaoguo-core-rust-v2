@@ -188,10 +188,10 @@ const DISCOVER_CELL_CHANGE_PATH: &str = "/reading/bookapi/bookmall/cell/change/v
 const DISCOVER_CURSOR_LIMIT: usize = 4096;
 const DISCOVER_SESSION_LIMIT: usize = 256;
 const DISCOVER_OFFSET_LIMIT: usize = 100_000;
-const DISCOVER_ITEM_LIMIT: usize = 100;
+const DISCOVER_ITEM_LIMIT: usize = 200;
 const DISCOVER_AUXILIARY_LIMIT: usize = 100;
 const DISCOVER_DEPTH_LIMIT: usize = 12;
-const DISCOVER_AGGREGATE_LIMIT: usize = 512;
+const DISCOVER_AGGREGATE_LIMIT: usize = 4_096;
 
 const CATEGORY_FILTER_KEYS: [(&str, &str); 4] = [
     ("book_status", "book_status"),
