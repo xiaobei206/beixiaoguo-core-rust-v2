@@ -2819,15 +2819,27 @@ mod mobile_argument_tests {
             true
         ));
 
+        let playback =
+            core_playback::build_playback(parsed.clone(), "video-m4-001", 0)?;
+        let playback_streams = playback.streams;
+        let playback_stream = playback_streams
+            .first()
+            .ok_or("normalized playback stream missing")?;
+        assert!(playback_stream.protected);
+        assert!(playback_stream.derive_content_key_diagnostic().is_ok());
+
         let manager = crate::media_proxy::MediaProxyManager::default();
-        let registration =
-            register_playback_cenc_keys(&manager, &parsed.streams, Some(&stream.url));
+        let registration = register_playback_cenc_keys(
+            &manager,
+            &playback_streams,
+            Some(&playback_stream.url),
+        );
         assert!(registration.selected_stream_armed);
         assert_eq!(registration.registered_url_count, 1);
         assert!(registration.failures.is_empty());
-        assert!(manager.has_cenc_key_for_url(&stream.url));
+        assert!(manager.has_cenc_key_for_url(&playback_stream.url));
 
-        let mut manifest_stream = stream.clone();
+        let mut manifest_stream = playback_stream.clone();
         manifest_stream.url = "https://media.example.invalid/video.mpd?token=synthetic".to_owned();
         manifest_stream.hls = false;
         manifest_stream.dash = true;
