@@ -1358,19 +1358,7 @@ impl V103CatalogProtocol {
             let object = row
                 .as_object()
                 .ok_or_else(|| protocol("catalog.series_batch.row"))?;
-            let mut row_data = serde_json::Map::new();
-            row_data.insert(
-                "video_data".to_owned(),
-                object.get("video_data").cloned().unwrap_or(Value::Null),
-            );
-            row_data.insert(
-                "video_relate_book".to_owned(),
-                object
-                    .get("video_relate_book")
-                    .cloned()
-                    .unwrap_or(Value::Null),
-            );
-            let detail = Self::parse_series_detail_data(&row_data)?;
+            let detail = Self::parse_series_detail_data(object)?;
             if detail.item.id != key {
                 return Err(protocol("catalog.series_batch.identity_mismatch"));
             }
@@ -1779,14 +1767,16 @@ impl V103CatalogProtocol {
 
         // Some server variants stringify video_detail instead of returning an object.
         // Accept valid object JSON; null, empty and malformed strings are skipped safely.
-        let detail_value: Option<Value> = match object.get("video_detail") {
-            Some(value @ Value::Object(_)) => Some(value.clone()),
+        let detail_value: Option<std::borrow::Cow<'_, Value>> = match object.get("video_detail") {
+            Some(value @ Value::Object(_)) => Some(std::borrow::Cow::Borrowed(value)),
             Some(Value::String(raw)) if !raw.trim().is_empty() => {
-                serde_json::from_str::<Value>(raw).ok()
+                serde_json::from_str::<Value>(raw)
+                    .ok()
+                    .map(std::borrow::Cow::Owned)
             }
             _ => None,
         };
-        let detail = detail_value.as_ref().and_then(Value::as_object);
+        let detail = detail_value.as_deref().and_then(Value::as_object);
         let id = match preferred_wire_string(object.get("series_id_str"), object.get("series_id")) {
             Ok(value) => value,
             Err(_) => return Ok(()),
