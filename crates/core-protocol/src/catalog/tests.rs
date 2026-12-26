@@ -3744,7 +3744,9 @@ mod audit_pagination_regressions {
     use std::collections::BTreeMap;
 
     fn seen_ids(end: usize) -> Vec<String> {
-        (1..=end).map(|id| id.to_string()).collect()
+        (1..=end)
+            .map(|id| format!("7100000000000{id:04}"))
+            .collect()
     }
 
     #[test]
@@ -3759,7 +3761,7 @@ mod audit_pagination_regressions {
         let result = CatalogShortFilterResult {
             items: (291..=308)
                 .map(|id| CatalogItem {
-                    id: id.to_string(),
+                    id: format!("7100000000000{id:04}"),
                     title: format!("series-{id}"),
                     ..CatalogItem::default()
                 })
@@ -3775,8 +3777,9 @@ mod audit_pagination_regressions {
         let cursor = V103CatalogProtocol::decode_short_filter_cursor(&page.cursor)?
             .ok_or("short-filter cursor missing")?;
         assert_eq!(cursor.seen.len(), 300);
-        assert_eq!(cursor.seen.first().map(String::as_str), Some("9"));
-        assert_eq!(cursor.seen.last().map(String::as_str), Some("308"));
+        let expected_seen = seen_ids(308);
+        assert_eq!(cursor.seen.first(), Some(&expected_seen[8]));
+        assert_eq!(cursor.seen.last(), expected_seen.last());
 
         let resumed = V103CatalogProtocol::resolve_short_filter_options(
             &CatalogShortFilterOptions {
@@ -3803,7 +3806,7 @@ mod audit_pagination_regressions {
         let response = CatalogShortRankResponse {
             items: (291..=308)
                 .map(|id| CatalogShortRankItem {
-                    series_id: id.to_string(),
+                    series_id: format!("7100000000000{id:04}"),
                     title: format!("series-{id}"),
                     ..CatalogShortRankItem::default()
                 })
