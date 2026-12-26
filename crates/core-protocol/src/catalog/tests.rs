@@ -1556,17 +1556,19 @@ fn discover_array_objects<'a>(
     Ok(rows.iter().collect())
 }
 
-fn discover_video_detail(value: Option<&Value>) -> Result<Option<Value>, CoreError> {
+fn discover_video_detail<'a>(
+    value: Option<&'a Value>,
+) -> Result<Option<std::borrow::Cow<'a, Value>>, CoreError> {
     match value {
         None | Some(Value::Null) => Ok(None),
-        Some(Value::Object(_)) => Ok(value.cloned()),
+        Some(value @ Value::Object(_)) => Ok(Some(std::borrow::Cow::Borrowed(value))),
         Some(Value::String(raw)) if raw.trim().is_empty() => Ok(None),
         Some(Value::String(raw)) => {
             let parsed: Value =
                 serde_json::from_str(raw).map_err(|_| protocol("catalog.discover.video_detail"))?;
             match parsed {
                 Value::Null => Ok(None),
-                value @ Value::Object(_) => Ok(Some(value)),
+                value @ Value::Object(_) => Ok(Some(std::borrow::Cow::Owned(value))),
                 _ => Err(protocol("catalog.discover.video_detail")),
             }
         }
@@ -1598,7 +1600,7 @@ fn preflight_discover_cells(
             if field == "video_data" {
                 for video in children {
                     let detail_value = discover_video_detail(video.get("video_detail"))?;
-                    if let Some(detail) = detail_value.as_ref().and_then(Value::as_object) {
+                    if let Some(detail) = detail_value.as_deref().and_then(Value::as_object) {
                         // The episode list can contain thousands of entries. Discover cards
                         // only need its count/first cover; never walk or budget the full list.
                         let entries = discover_array_objects(
@@ -1676,7 +1678,7 @@ fn append_discover_video(video: &Value, output: &mut Vec<CatalogItem>) -> Result
         .as_object()
         .ok_or_else(|| protocol("catalog.discover.video"))?;
     let detail_value = discover_video_detail(object.get("video_detail"))?;
-    let detail = detail_value.as_ref().and_then(Value::as_object);
+    let detail = detail_value.as_deref().and_then(Value::as_object);
     let detail_video_list = match detail.and_then(|detail| detail.get("video_list")) {
         None | Some(Value::Null) => None,
         Some(Value::Array(entries)) => Some(entries.as_slice()),
