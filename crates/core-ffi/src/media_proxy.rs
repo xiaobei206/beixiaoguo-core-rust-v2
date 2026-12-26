@@ -976,7 +976,10 @@ fn looks_like_iso_bmff_prefix(bytes: &[u8]) -> bool {
     if !(size32 >= 8 || (size32 == 1 && bytes.len() >= 16)) {
         return false;
     }
-    matches!(&bytes[4..8], b"ftyp" | b"styp" | b"moov" | b"pssh" | b"moof")
+    matches!(
+        &bytes[4..8],
+        b"ftyp" | b"styp" | b"moov" | b"pssh" | b"moof"
+    )
 }
 
 fn is_mp4_media(metadata: &CachedMediaMetadata) -> bool {
@@ -2622,8 +2625,7 @@ mod tests {
     use super::{
         CachedMediaMetadata, MediaProxyError, MediaProxyManager, RangeCache, is_mp4_media,
         looks_like_iso_bmff_prefix, normalize_metadata_content_type, parse_content_range,
-        single_reqwest_header,
-        valid_upstream_https_url,
+        single_reqwest_header, valid_upstream_https_url,
     };
     use reqwest::header::{HeaderMap, HeaderValue};
     use zeroize::Zeroizing;
@@ -2633,8 +2635,12 @@ mod tests {
         assert!(valid_upstream_https_url(
             "https://media.example.invalid/path.mp4?token=synthetic"
         ));
-        assert!(valid_upstream_https_url("HTTPS://media.example.invalid:443/media"));
-        assert!(valid_upstream_https_url("https://[2606:4700:4700::1111]:443/media"));
+        assert!(valid_upstream_https_url(
+            "HTTPS://media.example.invalid:443/media"
+        ));
+        assert!(valid_upstream_https_url(
+            "https://[2606:4700:4700::1111]:443/media"
+        ));
         assert!(!valid_upstream_https_url("https://[2001:db8::1]:443/media"));
         for blocked in [
             "https://127.0.0.1/",
@@ -2666,7 +2672,9 @@ mod tests {
         let mut bytes = vec![0, 0, 0, 24, b'f', b't', b'y', b'p'];
         bytes.extend_from_slice(b"isom0000");
         assert!(looks_like_iso_bmff_prefix(&bytes));
-        assert!(!looks_like_iso_bmff_prefix(&[0, 0, 0, 4, b'f', b't', b'y', b'p']));
+        assert!(!looks_like_iso_bmff_prefix(&[
+            0, 0, 0, 4, b'f', b't', b'y', b'p'
+        ]));
 
         let mut cache = RangeCache::default();
         cache.insert(0, bytes.len() as u64 - 1, bytes);
