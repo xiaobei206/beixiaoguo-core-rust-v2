@@ -649,10 +649,9 @@ mod tests {
         let row = serde_json::json!({"series_id":"7100000000000705","title":"work"});
         let data = serde_json::json!({
             "code":0,
-            "data":[
-                {"show_type":401,"video_data":vec![row.clone();51]},
-                {"show_type":160,"video_data":vec![row;50]}
-            ]
+            "data":(0..6)
+                .map(|_| serde_json::json!({"show_type":401,"video_data":vec![row.clone();100]}))
+                .collect::<Vec<_>>()
         });
         let too_many_rows = serde_json::to_vec(&data)?;
         assert!(
@@ -689,16 +688,16 @@ mod tests {
     #[test]
     fn hot_search_preflights_nested_collection_limits() -> Result<(), Box<dyn std::error::Error>> {
         let protocol = V103CatalogProtocol::default();
-        let too_many_rows = (0..21)
+        let too_many_rows = (0..=HOT_ROW_LIMIT)
             .map(|index| serde_json::json!({"series_id":index+1,"title":"Work"}))
             .collect::<Vec<_>>();
-        let too_many_boards = (0..21)
+        let too_many_boards = (0..=HOT_BOARD_LIMIT)
             .map(|_| serde_json::json!({"video_data":[]}))
             .collect::<Vec<_>>();
-        let too_many_topics = (0..21)
+        let too_many_topics = (0..=HOT_TOPIC_LIMIT)
             .map(|index| serde_json::json!({"topic_id":index+1,"title":"Topic"}))
             .collect::<Vec<_>>();
-        let too_many_secondary = (0..21)
+        let too_many_secondary = (0..=HOT_TOPIC_LIMIT)
             .map(|index| serde_json::json!({"content":format!("heat-{index}")}))
             .collect::<Vec<_>>();
         let cases = [
@@ -708,7 +707,6 @@ mod tests {
             serde_json::json!([{"cell_data":[{"video_topic":[{
                 "topic_id":"1","title":"Topic","secondary_info_list":too_many_secondary
             }]}]}]),
-            serde_json::json!([{"cell_data":[{"cell_data":[{"video_data":[]}]}]}]),
         ];
         for lynx in cases {
             let body = serde_json::json!({
@@ -727,9 +725,9 @@ mod tests {
     #[test]
     fn hot_search_accepts_exact_aggregate_row_limit() -> Result<(), Box<dyn std::error::Error>> {
         let protocol = V103CatalogProtocol::default();
-        let cells = (0..20)
+        let cells = (0..(HOT_AGGREGATE_LIMIT / HOT_ROW_LIMIT))
             .map(|_| {
-                let rows = (0..20)
+                let rows = (0..HOT_ROW_LIMIT)
                     .map(|index| {
                         serde_json::json!({
                             "series_id":index+1,
@@ -745,7 +743,7 @@ mod tests {
             "data":[{"lynx_data":serde_json::to_string(&cells)?}]
         });
         let parsed = protocol.parse_hot_search_response(200, &serde_json::to_vec(&body)?)?;
-        assert_eq!(parsed.guesses.len(), 20);
+        assert_eq!(parsed.guesses.len(), HOT_ROW_LIMIT);
         Ok(())
     }
 
@@ -755,7 +753,7 @@ mod tests {
         let make_outer = |count: usize| -> Result<serde_json::Value, Box<dyn std::error::Error>> {
             let cells = (0..count)
                 .map(|_| {
-                    let rows = (0..20)
+                    let rows = (0..HOT_ROW_LIMIT)
                         .map(|index| {
                             serde_json::json!({
                                 "series_id":index+1,
@@ -770,7 +768,7 @@ mod tests {
         };
         let body = serde_json::json!({
             "code":"0",
-            "data":[make_outer(11)?,make_outer(10)?]
+            "data":[make_outer(21)?,make_outer(1)?]
         });
         assert!(
             protocol
@@ -2546,8 +2544,8 @@ fn validate_short_rank_response(r: &mut CatalogShortRankResponse) -> Result<(), 
             || has_control_chars(&item.title)
             || item.actor.len() > SHORT_RANK_TEXT_LIMIT
             || has_control_chars(&item.actor)
-            || item.intro.len() > SHORT_RANK_TEXT_LIMIT
-            || has_control_chars(&item.intro)
+            || item.intro.len() > SHORT_RANK_INTRO_LIMIT
+            || has_disallowed_control_chars(&item.intro)
             || item.details.len() > SHORT_RANK_ITEM_LIMIT
         {
             return Err(protocol("catalog.short_rank.item"));
@@ -3680,16 +3678,18 @@ const PERSON_WORKS_PATH_SUFFIX: &str = "/v1";
 const PERSON_ID_LIMIT: usize = 25;
 const PERSON_TEXT_LIMIT: usize = 512;
 const PERSON_TAG_LIMIT: usize = 32;
-const PERSON_ITEMS_LIMIT: usize = 18;
+const PERSON_REQUEST_COUNT: usize = 18;
+const PERSON_ITEMS_LIMIT: usize = 100;
 const PERSON_SUBTABS_LIMIT: usize = 100;
 const PERSON_NEXT_CURSOR_LIMIT: usize = 1024;
 const PERSON_CURSOR_LIMIT: usize = 4096;
 
 const SHORT_FILTER_PATH: &str = "/reading/distribution/category/landpage/v1/";
-const SHORT_FILTER_CURSOR_LIMIT: usize = 4096;
+const SHORT_FILTER_CURSOR_LIMIT: usize = 16 * 1024;
 const SHORT_FILTER_OFFSET_LIMIT: usize = 100_000;
-const SHORT_FILTER_SEEN_LIMIT: usize = 64;
-const SHORT_FILTER_ITEM_LIMIT: usize = 18;
+const SHORT_FILTER_SEEN_LIMIT: usize = 300;
+const SHORT_FILTER_REQUEST_LIMIT: usize = 18;
+const SHORT_FILTER_ITEM_LIMIT: usize = 100;
 const SHORT_FILTER_ROW_LIMIT: usize = 20;
 const SHORT_FILTER_OPTION_LIMIT: usize = 100;
 const SHORT_FILTER_SELECTION_LIMIT: usize = 8;

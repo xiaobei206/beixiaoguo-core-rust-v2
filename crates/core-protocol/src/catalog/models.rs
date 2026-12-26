@@ -34,10 +34,10 @@ const NEW_RELEASES_TIMESTAMP_LIMIT: i64 = 4_102_444_800;
 const CATEGORY_FRONT_PATH: &str = "/reading/bookapi/new_category/front/v1/";
 const CATEGORY_LANDING_PATH: &str = "/reading/bookapi/new_category/landing/v1/";
 const CATEGORY_ID_LIMIT: usize = 24;
-const CATEGORY_ITEM_LIMIT: usize = 20;
+const CATEGORY_ITEM_LIMIT: usize = 100;
 const CATEGORY_TAB_LIMIT: usize = 10;
 const CATEGORY_FILTER_GROUP_LIMIT: usize = 4;
-const CATEGORY_FILTER_OPTION_LIMIT: usize = 30;
+const CATEGORY_FILTER_OPTION_LIMIT: usize = 100;
 const CATEGORY_CURSOR_LIMIT: usize = 2048;
 const CATEGORY_OFFSET_LIMIT: usize = 100_000;
 const CATEGORY_TEXT_LIMIT: usize = 512;
@@ -46,7 +46,7 @@ const RANK_GROUP_LIMIT: usize = 100;
 const RANK_ITEM_LIMIT: usize = 100;
 // The rank endpoint has an 8 MiB response cap. Permit realistic catalog metadata
 // trees while keeping the preflight allocation/CPU and recursive walk explicitly bounded.
-const RANK_TREE_NODE_LIMIT: usize = 16_384;
+const RANK_TREE_NODE_LIMIT: usize = 131_072;
 const RANK_TREE_DEPTH_LIMIT: usize = 32;
 const RANK_OFFSET_LIMIT: i64 = 100_000;
 const RANK_DEFAULT_CELL_ID: &str = "7224069876808155173";
@@ -55,14 +55,15 @@ const SHORT_RANK_PATH: &str = "/reading/bookapi/bookmall/cell/change/v1/";
 const SHORT_RANK_CELL_ID: &str = "7470092475068071998";
 const SHORT_RANK_ACTORS: &str = "ranklist_celebrity";
 const SHORT_RANK_OFFSET_LIMIT: usize = 100_000;
-const SHORT_RANK_SEEN_LIMIT: usize = 100;
+const SHORT_RANK_SEEN_LIMIT: usize = 300;
 const SHORT_RANK_SESSION_LIMIT: usize = 256;
-const SHORT_RANK_CURSOR_LIMIT: usize = 4096;
-const SHORT_RANK_ITEM_LIMIT: usize = 20;
-const SHORT_RANK_SELECTOR_LIMIT: usize = 20;
-const SHORT_RANK_TOTAL_BOARD_LIMIT: usize = 128;
-const SHORT_RANK_TOTAL_DETAIL_LIMIT: usize = SHORT_RANK_ITEM_LIMIT * SHORT_RANK_ITEM_LIMIT;
-const SHORT_RANK_TEXT_LIMIT: usize = 256;
+const SHORT_RANK_CURSOR_LIMIT: usize = 16 * 1024;
+const SHORT_RANK_ITEM_LIMIT: usize = 100;
+const SHORT_RANK_SELECTOR_LIMIT: usize = 40;
+const SHORT_RANK_TOTAL_BOARD_LIMIT: usize = 256;
+const SHORT_RANK_TOTAL_DETAIL_LIMIT: usize = 1000;
+const SHORT_RANK_TEXT_LIMIT: usize = 512;
+const SHORT_RANK_INTRO_LIMIT: usize = 2048;
 
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct CatalogShortRankOptions {
@@ -204,6 +205,7 @@ const SERIES_SEASONS_CELL_LIMIT: usize = 128;
 const SERIES_SEASONS_ROW_LIMIT: usize = 100;
 const SERIES_RECOMMENDATIONS_SHOW_TYPE: i64 = 160;
 const SERIES_RECOMMENDATIONS_ROW_LIMIT: usize = 100;
+const SERIES_RECOMMENDATIONS_TOTAL_ROW_LIMIT: usize = 500;
 const RESPONSE_LIMIT: usize = 8 * 1024 * 1024;
 const COLLECTION_LIMIT: usize = 100;
 const FILTER_LIMIT: usize = 16;

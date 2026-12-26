@@ -486,12 +486,15 @@ impl V103CatalogProtocol {
             let Some(offset_ms) = offset else {
                 continue;
             };
-            let text = raw_text.map_or_else(String::new, |value| value.trim().to_owned());
+            let text = raw_text.map_or_else(String::new, |value| {
+                value.split_whitespace().collect::<Vec<_>>().join(" ")
+            });
             if text.is_empty() {
                 continue;
             }
             if text.len() > MAX_TEXT || text.chars().any(char::is_control) {
-                return Err(protocol("catalog.danmaku.text"));
+                // Skip a single malformed comment instead of discarding a valid page.
+                continue;
             }
             // Go keeps comment_id as RawMessage and skips a row when its
             // string/number conversion fails; malformed IDs must not fail the page.
@@ -528,9 +531,6 @@ impl V103CatalogProtocol {
             });
         }
         items.sort_by_key(|item| item.offset_ms);
-        if items.len() > page_size {
-            return Err(protocol("catalog.danmaku.page_size_exceeded"));
-        }
         let mut page = DanmakuPage {
             items,
             cursor: String::new(),

@@ -596,12 +596,16 @@ impl V103CatalogProtocol {
                 next_seen.push(id);
             }
         }
+        if next_seen.len() > SHORT_RANK_SEEN_LIMIT {
+            // Keep a sliding dedupe window so deep pagination remains available.
+            let excess = next_seen.len() - SHORT_RANK_SEEN_LIMIT;
+            next_seen.drain(..excess);
+        }
         let mut cursor = String::new();
         if checked.has_more {
             if checked.next_offset <= options.offset
                 || items.is_empty()
                 || next_seen.is_empty()
-                || next_seen.len() > SHORT_RANK_SEEN_LIMIT
                 || checked.session_id.is_empty()
             {
                 return Err(protocol("catalog.short_rank.continuation"));
@@ -1254,7 +1258,7 @@ impl V103CatalogProtocol {
             || intro.len() > 4096
             || cover.len() > 2048
             || has_control_chars(&title)
-            || has_control_chars(&intro)
+            || has_disallowed_control_chars(&intro)
             || has_control_chars(&cover)
         {
             return Err(protocol("catalog.series_detail.metadata"));
@@ -1339,19 +1343,10 @@ impl V103CatalogProtocol {
             })
             .transpose()?
             .unwrap_or(0);
-        let heat = series_detail_nonnegative_wire_int(
-            video.get("hot_score"),
-            "catalog.series_detail.heat",
-        )?;
-        let play_count = series_detail_nonnegative_wire_int(
-            video.get("series_play_cnt"),
-            "catalog.series_detail.play_count",
-        )?;
+        let heat = series_detail_flexible_nonnegative_wire_int(video.get("hot_score"));
+        let play_count = series_detail_flexible_nonnegative_wire_int(video.get("series_play_cnt"));
         let follow_count = series_detail_flexible_nonnegative_wire_int(video.get("followed_cnt"));
-        let digg_count = series_detail_nonnegative_wire_int(
-            video.get("digg_cnt"),
-            "catalog.series_detail.digg_count",
-        )?;
+        let digg_count = series_detail_flexible_nonnegative_wire_int(video.get("digg_cnt"));
         let episodes = parse_series_detail_episodes(video.get("video_list"), &id, &intro)?;
         if episode_count == 0 {
             episode_count = i64::try_from(episodes.len())
@@ -1597,9 +1592,13 @@ impl V103CatalogProtocol {
                 .as_object()
                 .ok_or_else(|| protocol("catalog.series_seasons.cell"))?;
             let show_type_text = wire_string(object.get("show_type"))?;
-            let show_type = show_type_text
-                .parse::<i64>()
-                .map_err(|_| protocol("catalog.series_seasons.show_type"))?;
+            let show_type = if show_type_text.is_empty() {
+                0
+            } else {
+                show_type_text
+                    .parse::<i64>()
+                    .map_err(|_| protocol("catalog.series_seasons.show_type"))?
+            };
             if show_type < 0 {
                 return Err(protocol("catalog.series_seasons.show_type"));
             }
@@ -1694,7 +1693,7 @@ impl V103CatalogProtocol {
                 aggregate_rows = aggregate_rows
                     .checked_add(rows.len())
                     .ok_or_else(|| protocol("catalog.series_recommendations.total_rows"))?;
-                if aggregate_rows > SERIES_RECOMMENDATIONS_ROW_LIMIT {
+                if aggregate_rows > SERIES_RECOMMENDATIONS_TOTAL_ROW_LIMIT {
                     return Err(protocol("catalog.series_recommendations.total_rows"));
                 }
             }
@@ -1869,11 +1868,6 @@ impl V103CatalogProtocol {
                     let board = raw_board
                         .as_object()
                         .ok_or_else(|| protocol("catalog.hot_search.board"))?;
-                    let nested_boards =
-                        array(board.get("cell_data"), "catalog.hot_search.nested_boards")?;
-                    if !nested_boards.is_empty() {
-                        return Err(protocol("catalog.hot_search.nested_boards"));
-                    }
                     let rows = array(board.get("video_data"), "catalog.hot_search.board_rows")?;
                     if rows.len() > HOT_ROW_LIMIT {
                         return Err(protocol("catalog.hot_search.row_limit"));
@@ -2586,10 +2580,26 @@ fn parse_series_detail_episodes(
         if title.len() > SERIES_DETAIL_TEXT_LIMIT || has_control_chars(&title) {
             return Err(protocol("catalog.series_detail.episode_title"));
         }
-        let duration = series_detail_json_int(
-            object.get("duration"),
-            "catalog.series_detail.episode_duration",
-        )?;
+        let duration = match object.get("duration") {
+            None | Some(Value::Null) => 0,
+            Some(Value::Number(number)) => number
+                .as_i64()
+                .or_else(|| {
+                    number.as_f64()
+                        .filter(|value| value.is_finite() && *value >= 0.0 && *value <= i64::MAX as f64)
+                        .map(|value| value.round() as i64)
+                })
+                .ok_or_else(|| protocol("catalog.series_detail.episode_duration"))?,
+            Some(Value::String(text)) if text.trim().is_empty() => 0,
+            Some(Value::String(text)) => text
+                .trim()
+                .parse::<f64>()
+                .ok()
+                .filter(|value| value.is_finite() && *value >= 0.0 && *value <= i64::MAX as f64)
+                .map(|value| value.round() as i64)
+                .ok_or_else(|| protocol("catalog.series_detail.episode_duration"))?,
+            _ => return Err(protocol("catalog.series_detail.episode_duration")),
+        };
         let disable = object.get("disable_play");
         let known = !matches!(disable, None | Some(Value::Null));
         let playable = match disable {
@@ -2621,14 +2631,8 @@ fn parse_series_detail_episodes(
             object.get("content_type"),
             "catalog.series_detail.episode_content_type",
         )?;
-        let comment_count = series_detail_nonnegative_wire_int(
-            object.get("comment_count"),
-            "catalog.series_detail.episode_comment_count",
-        )?;
-        let digg_count = series_detail_nonnegative_wire_int(
-            object.get("digged_count"),
-            "catalog.series_detail.episode_digg_count",
-        )?;
+        let comment_count = series_detail_flexible_nonnegative_wire_int(object.get("comment_count"));
+        let digg_count = series_detail_flexible_nonnegative_wire_int(object.get("digged_count"));
         result.push(CatalogEpisode {
             id,
             series_id: parent_id,
@@ -3102,7 +3106,7 @@ fn parse_recommendation_items(
         .split_whitespace()
         .collect::<Vec<_>>()
         .join(" ");
-        if description.len() > 4096 || has_control_chars(&description) {
+        if description.len() > 4096 || has_disallowed_control_chars(&description) {
             return Err(protocol("catalog.series_recommendations.description"));
         }
         let cover_url = preferred_text(
@@ -3130,14 +3134,14 @@ fn parse_recommendation_items(
     Ok(items)
 }
 
-const HOT_OUTER_LIMIT: usize = 20;
-const HOT_CELL_LIMIT: usize = 20;
-const HOT_ROW_LIMIT: usize = 20;
-const HOT_BOARD_LIMIT: usize = 20;
-const HOT_TOPIC_LIMIT: usize = 20;
-const HOT_TEXT_LIMIT: usize = 256;
+const HOT_OUTER_LIMIT: usize = 40;
+const HOT_CELL_LIMIT: usize = 40;
+const HOT_ROW_LIMIT: usize = 100;
+const HOT_BOARD_LIMIT: usize = 50;
+const HOT_TOPIC_LIMIT: usize = 50;
+const HOT_TEXT_LIMIT: usize = 1024;
 const HOT_COVER_LIMIT: usize = 2048;
-const HOT_AGGREGATE_LIMIT: usize = 400;
+const HOT_AGGREGATE_LIMIT: usize = 2_000;
 
 fn parse_hot_items(rows: &[Value]) -> Result<Vec<CatalogHotItem>, CoreError> {
     if rows.len() > HOT_ROW_LIMIT {
@@ -3719,11 +3723,11 @@ fn validate_new_release_entry(entry: &mut CatalogNewRelease) -> Result<(), CoreE
         || entry.title.len() > NEW_RELEASES_TEXT_LIMIT
         || has_control_chars(&entry.title)
         || entry.description.len() > 2048
-        || has_control_chars(&entry.description)
+        || has_disallowed_control_chars(&entry.description)
         || entry.heat.len() > NEW_RELEASES_TEXT_LIMIT
         || has_control_chars(&entry.heat)
         || entry.note.len() > NEW_RELEASES_TEXT_LIMIT
-        || has_control_chars(&entry.note)
+        || has_disallowed_control_chars(&entry.note)
         || entry.episode_count < 0
         || entry.episode_count > 100_000
         || entry.categories.len() > NEW_RELEASES_CATEGORY_LIMIT
@@ -3846,6 +3850,10 @@ fn protocol(op: &str) -> CoreError {
 
 fn has_control_chars(value: &str) -> bool {
     value.chars().any(char::is_control)
+}
+
+fn has_disallowed_control_chars(value: &str) -> bool {
+    value.chars().any(|ch| ch.is_control() && !matches!(ch, '\n' | '\r' | '\t'))
 }
 
 fn valid_numeric_identity(value: &str) -> bool {

@@ -220,7 +220,7 @@ impl V103CatalogProtocol {
             || avatar_url.len() > 2048
             || has_control_chars(&id)
             || has_control_chars(&name)
-            || has_control_chars(&description)
+            || has_disallowed_control_chars(&description)
             || has_control_chars(&avatar_url)
         {
             return Err(protocol("catalog.person.profile.fields"));
@@ -426,7 +426,7 @@ impl V103CatalogProtocol {
         }
         let body = serde_json::to_vec(&serde_json::json!({
             "comment_source": 1506,
-            "count": PERSON_ITEMS_LIMIT,
+            "count": PERSON_REQUEST_COUNT,
             "cursor": cursor,
             "extra_param": {"is_video_tab_comment": "1"},
             "locate_post_id": "",
@@ -526,7 +526,7 @@ impl V103CatalogProtocol {
             )?;
             if description.len() > 4096
                 || cover_url.len() > 2048
-                || has_control_chars(&description)
+                || has_disallowed_control_chars(&description)
                 || has_control_chars(&cover_url)
             {
                 return Err(protocol("catalog.person_works.metadata"));
@@ -779,7 +779,7 @@ impl V103CatalogProtocol {
             "filter_ids": seen.join(","),
             "req_scene": scene,
             "offset": offset,
-            "limit": SHORT_FILTER_ITEM_LIMIT,
+            "limit": SHORT_FILTER_REQUEST_LIMIT,
             "need_selector_panel": false,
             "select_items": select_items,
             "session_id": session,
@@ -919,7 +919,7 @@ impl V103CatalogProtocol {
                 100_000,
                 "catalog.short_filter.episode_count",
             )?;
-            if description.len() > 4096 || has_control_chars(&description) {
+            if description.len() > 4096 || has_disallowed_control_chars(&description) {
                 return Err(protocol("catalog.short_filter.description"));
             }
             items.push(CatalogItem {
@@ -976,10 +976,8 @@ impl V103CatalogProtocol {
             let mut unique = HashSet::with_capacity(seen.len());
             seen.retain(|id| unique.insert(id.clone()));
             if seen.len() > SHORT_FILTER_SEEN_LIMIT {
-                return Err(CoreError::new(
-                    ErrorCode::ContentUnavailable,
-                    "catalog.short_filter.cursor_history",
-                ));
+                let excess = seen.len() - SHORT_FILTER_SEEN_LIMIT;
+                seen.drain(..excess);
             }
             page.cursor = Self::encode_short_filter_cursor(&CatalogShortFilterCursor {
                 version: 1,
@@ -1261,7 +1259,7 @@ fn validate_person_works_items(items: &[CatalogPersonWork]) -> Result<(), CoreEr
             || item.heat < 0
             || item.plays < 0
             || has_control_chars(&item.title)
-            || has_control_chars(&item.description)
+            || has_disallowed_control_chars(&item.description)
         {
             return Err(protocol("catalog.person_works.item"));
         }
