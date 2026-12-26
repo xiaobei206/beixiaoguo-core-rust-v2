@@ -1988,11 +1988,22 @@ async fn transform_stream_chunk(
                     .range_end_exclusive
                     .min(current_pos.saturating_add(LAZY_INDEX_WINDOW_BYTES));
                 if next_end <= current_pos {
-                    return Err(io::Error::new(io::ErrorKind::InvalidData, "lazy window made no progress"));
+                    return Err(io::Error::new(
+                        io::ErrorKind::InvalidData,
+                        "lazy window made no progress",
+                    ));
                 }
-                (Arc::clone(&lazy.source), lazy.metadata.clone(), lazy.context.clone(), next_end)
+                (
+                    Arc::clone(&lazy.source),
+                    lazy.metadata.clone(),
+                    lazy.context.clone(),
+                    next_end,
+                )
             };
-            let next_range = ByteRange { start: current_pos, end_inclusive: next_end - 1 };
+            let next_range = ByteRange {
+                start: current_pos,
+                end_inclusive: next_end - 1,
+            };
             let next_index = tokio::task::spawn_blocking(move || {
                 source.index_snapshot_for_range(&metadata, &context, next_range)
             })
@@ -2001,7 +2012,7 @@ async fn transform_stream_chunk(
             .map_err(|error| match error {
                 RpcError::Cancelled => {
                     io::Error::new(io::ErrorKind::Interrupted, "lazy media indexing cancelled")
-                },
+                }
                 _ => {
                     record_media_stream_error(
                         &state.diagnostics,
@@ -2812,9 +2823,10 @@ fn valid_upstream_https_url(url: &str) -> bool {
 #[allow(clippy::unwrap_used)]
 mod tests {
     use super::{
-        CachedMediaMetadata, MediaProxyError, MediaProxyManager, RangeCache, is_mp4_media,
-        looks_like_iso_bmff_prefix, normalize_metadata_content_type, parse_content_range,
-        single_reqwest_header, valid_upstream_https_url,
+        lock_unpoison, CachedMediaMetadata, MediaProxyError, MediaProxyManager,
+        MultiStreamMediaSource, RangeCache, is_mp4_media, looks_like_iso_bmff_prefix,
+        normalize_metadata_content_type, parse_content_range, single_reqwest_header,
+        valid_upstream_https_url,
     };
     use reqwest::header::{HeaderMap, HeaderValue};
     use zeroize::Zeroizing;
@@ -2881,8 +2893,8 @@ mod tests {
     #[test]
     fn lru_touch_keeps_live_stream_during_sixteen_prefetch_registrations()
     -> Result<(), Box<dyn std::error::Error>> {
-        use std::sync::atomic::AtomicU64;
         use std::sync::Arc;
+        use std::sync::atomic::AtomicU64;
 
         let manager = MediaProxyManager::default();
         let timeout_ms = Arc::new(AtomicU64::new(15_000));

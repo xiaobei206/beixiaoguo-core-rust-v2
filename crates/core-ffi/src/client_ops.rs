@@ -2742,13 +2742,17 @@ mod mobile_argument_tests {
             .and_then(Value::as_array_mut)
             .ok_or("dynamic video rows missing")?;
         let stream_row = rows.first_mut().ok_or("dynamic video row missing")?;
-        stream_row["main_url"] =
-            json!("https://media.example.invalid/dynamic.mp4?token=synthetic");
+        stream_row["main_url"] = json!("https://media.example.invalid/dynamic.mp4?token=synthetic");
         let mut encrypt_info = stream_row
             .get("encrypt_info")
             .and_then(Value::as_object)
             .cloned()
             .ok_or("encrypt_info missing")?;
+        let spade_a = encrypt_info
+            .get("spade_a")
+            .and_then(Value::as_str)
+            .ok_or("spade_a missing")?
+            .to_owned();
         encrypt_info.remove("encryption_method");
         stream_row["encrypt_info"] = Value::String(serde_json::to_string(&encrypt_info)?);
         rows.push(json!({
@@ -2764,27 +2768,43 @@ mod mobile_argument_tests {
             parsed.fallback_api,
             "https://vod.bytedanceapi.com/playback?token=synthetic"
         );
-        assert_eq!(parsed.streams.len(), 1, "malformed alternate poisoned a valid stream");
+        assert_eq!(
+            parsed.streams.len(),
+            1,
+            "malformed alternate poisoned a valid stream"
+        );
         let stream = &parsed.streams[0];
         assert!(stream.protected);
         assert!(stream.dash);
-        assert_eq!(stream.url, "https://media.example.invalid/dynamic.mp4?token=synthetic");
-        assert!(stream.derive_content_key_diagnostic().is_ok());
-        assert!(!is_cenc_manifest_stream(&stream.url, stream.hls, stream.dash));
+        assert_eq!(
+            stream.url,
+            "https://media.example.invalid/dynamic.mp4?token=synthetic"
+        );
+        assert!(stream.key_material().is_some());
+        assert!(!is_cenc_manifest_stream(
+            &stream.url,
+            stream.hls,
+            stream.dash
+        ));
         assert!(is_cenc_manifest_stream(
             "https://media.example.invalid/video.mpd?token=synthetic",
             false,
             true
         ));
-        assert!(is_cenc_manifest_stream("https://media.example.invalid/video.m3u8", false, true));
+        assert!(is_cenc_manifest_stream(
+            "https://media.example.invalid/video.m3u8",
+            false,
+            true
+        ));
 
-        let manager = MediaProxyManager::default();
-        let key = stream.derive_content_key_diagnostic()?.aes128_key()?;
+        let manager = crate::media_proxy::MediaProxyManager::default();
+        let key = core_playback::derive_spade_content_key(&spade_a)?.aes128_key()?;
         assert_eq!(manager.register_cenc_key(vec![stream.url.clone()], key), 1);
         assert!(manager.has_cenc_key_for_url(&stream.url));
-        assert!(!manager.has_cenc_key_for_url(
-            "https://media.example.invalid/video.mpd?token=synthetic"
-        ));
+        assert!(
+            !manager
+                .has_cenc_key_for_url("https://media.example.invalid/video.mpd?token=synthetic")
+        );
         Ok(())
     }
 
