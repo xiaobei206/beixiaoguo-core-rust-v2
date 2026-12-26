@@ -621,6 +621,51 @@ mod tests {
     }
 
     #[test]
+    fn refresh_unwind_wakes_concurrent_waiters_without_deadlock()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let cache = Arc::new(PlaybackIdentityCache::new(Duration::from_secs(60))?);
+        let (started_tx, started_rx) = mpsc::channel();
+        let (release_tx, release_rx) = mpsc::channel();
+        let owner_cache = Arc::clone(&cache);
+        let owner = thread::spawn(move || {
+            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                let _ = owner_cache.get(false, Instant::now(), &CancellationToken::new(), |_| {
+                    started_tx
+                        .send(())
+                        .map_err(|_| PlaybackIdentityError::RefreshFailed)?;
+                    release_rx
+                        .recv()
+                        .map_err(|_| PlaybackIdentityError::RefreshFailed)?;
+                    std::panic::resume_unwind(Box::new("synthetic concurrent refresh unwind"));
+                });
+            }))
+        });
+        started_rx.recv_timeout(Duration::from_secs(2))?;
+
+        let waiter_cache = Arc::clone(&cache);
+        let (waiter_started_tx, waiter_started_rx) = mpsc::channel();
+        let waiter = thread::spawn(move || {
+            let _ = waiter_started_tx.send(());
+            waiter_cache.get(false, Instant::now(), &CancellationToken::new(), |_| {
+                identity("unexpected-waiter-owner")
+            })
+        });
+        waiter_started_rx.recv_timeout(Duration::from_secs(2))?;
+        thread::sleep(Duration::from_millis(30));
+        let _ = release_tx.send(());
+
+        let owner_result = owner
+            .join()
+            .map_err(|_| std::io::Error::other("owner thread panicked"))?;
+        assert!(owner_result.is_err());
+        let waiter_result = waiter
+            .join()
+            .map_err(|_| std::io::Error::other("waiter thread panicked"))?;
+        assert_eq!(waiter_result, Err(PlaybackIdentityError::RefreshFailed));
+        Ok(())
+    }
+
+    #[test]
     fn failed_refresh_preserves_last_good_value() -> Result<(), Box<dyn std::error::Error>> {
         let cache = PlaybackIdentityCache::new(Duration::from_secs(60))?;
         let token = CancellationToken::new();
