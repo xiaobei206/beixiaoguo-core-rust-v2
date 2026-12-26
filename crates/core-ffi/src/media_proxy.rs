@@ -1086,13 +1086,13 @@ fn is_mp4_media(metadata: &CachedMediaMetadata) -> bool {
     let content_type = metadata.content_type.split(';').next().unwrap_or("").trim();
     content_type.eq_ignore_ascii_case("video/mp4")
         || content_type.eq_ignore_ascii_case("application/mp4")
-        || metadata
-            .resolved_url
-            .split('?')
-            .next()
-            .unwrap_or("")
-            .to_ascii_lowercase()
-            .ends_with(".mp4")
+        || {
+            let url_path = metadata.resolved_url.split('?').next().unwrap_or("");
+            url_path
+                .as_bytes()
+                .get(url_path.len().saturating_sub(4)..)
+                .is_some_and(|suffix| suffix.eq_ignore_ascii_case(b".mp4"))
+        }
 }
 
 impl HostMediaSource {
@@ -3068,15 +3068,27 @@ mod tests {
 
         let mut cache = RangeCache::default();
         cache.insert(0, bytes.len() as u64 - 1, bytes.clone());
+        let cache_order = cache.order.clone();
         assert!(cache.starts_with_iso_bmff_magic());
+        assert_eq!(cache.hits, 0);
+        assert_eq!(cache.partial_hits, 0);
+        assert_eq!(cache.misses, 0);
+        assert_eq!(cache.covered_bytes, 0);
+        assert_eq!(cache.order, cache_order);
 
         // The fallback metadata probe can cache byte 0 separately from the
         // subsequent prefix range; magic sniffing must join contiguous intervals.
         let mut split_cache = RangeCache::default();
         split_cache.insert(0, 0, bytes[..1].to_vec());
         split_cache.insert(1, bytes.len() as u64 - 1, bytes[1..].to_vec());
+        let split_order = split_cache.order.clone();
         assert!(split_cache.has_prefix_bytes(16));
         assert!(split_cache.starts_with_iso_bmff_magic());
+        assert_eq!(split_cache.hits, 0);
+        assert_eq!(split_cache.partial_hits, 0);
+        assert_eq!(split_cache.misses, 0);
+        assert_eq!(split_cache.covered_bytes, 0);
+        assert_eq!(split_cache.order, split_order);
     }
 
     #[test]
