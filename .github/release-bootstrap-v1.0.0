@@ -1,0 +1,4 @@
+One-time trigger for the first v1.0.0 release.
+The Release workflow only processes this marker on a main-branch push whose
+commit message is exactly: release: bootstrap v1.0.0 publication.
+Normal future releases continue to be triggered by pushing v* tags.
