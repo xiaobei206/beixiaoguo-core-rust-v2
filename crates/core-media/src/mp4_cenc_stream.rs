@@ -3860,7 +3860,7 @@ mod tests {
 
     #[test]
     fn supports_multi_trun_multi_offset_saio_without_senc_masks_moof_pssh_and_allows_non_seig_groups()
-    {
+     {
         let (ciphertext, encryption) = encrypted_sample();
         let mut stbl_payload = stsd();
         stbl_payload.extend_from_slice(&full_box(b"sgpd", 0, b"roll\\0\\0\\0\\0"));
