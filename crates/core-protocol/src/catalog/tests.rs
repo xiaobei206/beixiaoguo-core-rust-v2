@@ -42,6 +42,65 @@ mod tests {
         Ok(())
     }
 
+    #[test]
+    fn catalog_text_parsers_preserve_multiline_descriptions()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let protocol = V103CatalogProtocol::default();
+
+        let mut series: serde_json::Value = serde_json::from_slice(include_bytes!(
+            "../../../../fixtures/m3/series_detail_response.json"
+        ))?;
+        series["data"]["video_data"]["series_intro"] = json!("series line one\nseries line two");
+        let detail = protocol.parse_series_detail_response(200, &serde_json::to_vec(&series)?)?;
+        assert_eq!(
+            detail.item.description,
+            "series line one\nseries line two"
+        );
+
+        let mut person_works: serde_json::Value = serde_json::from_slice(include_bytes!(
+            "../../../../fixtures/m3/person_works_response.json"
+        ))?;
+        person_works["data"]["data_list"][0]["video"]["common"]["intro"] =
+            json!("works line one\nworks line two");
+        let works = protocol
+            .parse_person_works_response(200, &serde_json::to_vec(&person_works)?)?;
+        assert_eq!(
+            works.items[0].description,
+            "works line one\nworks line two"
+        );
+
+        let mut releases: serde_json::Value = serde_json::from_slice(include_bytes!(
+            "../../../../fixtures/m3/new_releases_response.json"
+        ))?;
+        releases["data"]["subscribe_items"][0]["subscribe_data"]["video_desc"] =
+            json!("release line one\nrelease line two");
+        releases["data"]["subscribe_items"][1]["item_desc"] =
+            json!("upcoming line one\nupcoming line two");
+        releases["data"]["subscribe_items"][1]["sub_info"] =
+            json!("note line one\nnote line two");
+        let (release_page, _, _) =
+            protocol.parse_new_releases_response(200, &serde_json::to_vec(&releases)?)?;
+        assert_eq!(
+            release_page.items[0].description,
+            "release line one\nrelease line two"
+        );
+        assert_eq!(
+            release_page.items[1].description,
+            "upcoming line one\nupcoming line two"
+        );
+        assert_eq!(release_page.items[1].note, "note line one\nnote line two");
+
+        let mut short_rank: serde_json::Value = serde_json::from_slice(include_bytes!(
+            "../../../../fixtures/m3/short_rank_actor_response.json"
+        ))?;
+        short_rank["data"]["cell_view"]["cell_data"][0]["ugc_user_data"][0]["intro"] =
+            json!("actor line one\nactor line two");
+        let rank = protocol.parse_short_rank_response(200, &serde_json::to_vec(&short_rank)?)?;
+        assert_eq!(rank.items[0].intro, "actor line one\nactor line two");
+
+        Ok(())
+    }
+
     struct FixtureServer;
 
     impl RoundTripper for FixtureServer {
