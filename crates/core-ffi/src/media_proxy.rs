@@ -1597,23 +1597,12 @@ impl MediaSource for HostMediaSource {
             if context.is_cancelled() || source.stream_cancel.is_cancelled() || native.is_closed() {
                 return Err(RpcError::Cancelled);
             }
-            let range_end_exclusive = range
-                .end_inclusive
-                .checked_add(1)
-                .ok_or(RpcError::InvalidRequest)?;
             let is_lazy_index = metadata
                 .cenc_index
                 .as_ref()
                 .is_some_and(|index| index.is_lazy());
-            let initial_window_end = if is_lazy_index {
-                range_end_exclusive.min(range.start.saturating_add(LAZY_INDEX_WINDOW_BYTES))
-            } else {
-                range_end_exclusive
-            };
-            let initial_index_range = ByteRange {
-                start: range.start,
-                end_inclusive: initial_window_end.saturating_sub(1),
-            };
+            let (initial_index_range, initial_window_end, range_end_exclusive) =
+                bounded_media_index_window(range, is_lazy_index)?;
             let source_for_index = Arc::clone(&source);
             let metadata_for_index = metadata.clone();
             let context_for_index = context.clone();
@@ -1907,6 +1896,56 @@ struct UpstreamRangeResponse {
     _client: reqwest::Client,
 }
 
+fn bounded_media_index_window(
+    range: ByteRange,
+    lazy: bool,
+) -> Result<(ByteRange, u64, u64), RpcError> {
+    if range.end_inclusive < range.start {
+        return Err(RpcError::InvalidRequest);
+    }
+    let range_end_exclusive = range
+        .end_inclusive
+        .checked_add(1)
+        .ok_or(RpcError::InvalidRequest)?;
+    let window_end = if lazy {
+        range_end_exclusive.min(range.start.saturating_add(LAZY_INDEX_WINDOW_BYTES))
+    } else {
+        range_end_exclusive
+    };
+    if window_end <= range.start {
+        return Err(RpcError::InvalidRequest);
+    }
+    Ok((
+        ByteRange {
+            start: range.start,
+            end_inclusive: window_end - 1,
+        },
+        window_end,
+        range_end_exclusive,
+    ))
+}
+
+fn next_lazy_media_index_window(
+    start: u64,
+    range_end_exclusive: u64,
+) -> Result<(ByteRange, u64), RpcError> {
+    if start >= range_end_exclusive {
+        return Err(RpcError::InvalidRequest);
+    }
+    let window_end =
+        range_end_exclusive.min(start.saturating_add(LAZY_INDEX_WINDOW_BYTES));
+    if window_end <= start {
+        return Err(RpcError::InvalidRequest);
+    }
+    Ok((
+        ByteRange {
+            start,
+            end_inclusive: window_end - 1,
+        },
+        window_end,
+    ))
+}
+
 struct LazyStreamWindow {
     source: Arc<HostMediaSource>,
     metadata: CachedMediaMetadata,
@@ -1979,30 +2018,26 @@ async fn transform_stream_chunk(
             .as_ref()
             .is_some_and(|lazy| current_pos >= lazy.window_end);
         if needs_reindex {
-            let (source, metadata, context, next_end) = {
+            let (source, metadata, context, next_range, next_end) = {
                 let lazy = state
                     .lazy_window
                     .as_ref()
                     .ok_or_else(|| io::Error::other("lazy window missing"))?;
-                let next_end = lazy
-                    .range_end_exclusive
-                    .min(current_pos.saturating_add(LAZY_INDEX_WINDOW_BYTES));
-                if next_end <= current_pos {
-                    return Err(io::Error::new(
-                        io::ErrorKind::InvalidData,
-                        "lazy window made no progress",
-                    ));
-                }
+                let (next_range, next_end) =
+                    next_lazy_media_index_window(current_pos, lazy.range_end_exclusive)
+                        .map_err(|_| {
+                            io::Error::new(
+                                io::ErrorKind::InvalidData,
+                                "lazy window made no progress",
+                            )
+                        })?;
                 (
                     Arc::clone(&lazy.source),
                     lazy.metadata.clone(),
                     lazy.context.clone(),
+                    next_range,
                     next_end,
                 )
-            };
-            let next_range = ByteRange {
-                start: current_pos,
-                end_inclusive: next_end - 1,
             };
             let next_index = tokio::task::spawn_blocking(move || {
                 source.index_snapshot_for_range(&metadata, &context, next_range)
@@ -2928,6 +2963,50 @@ mod tests {
         drop(registry);
         manager.close();
         Ok(())
+    }
+
+    #[test]
+    fn lazy_media_indexing_advances_in_bounded_contiguous_windows() {
+        let full_range = super::ByteRange {
+            start: 0,
+            end_inclusive: 10 * super::LAZY_INDEX_WINDOW_BYTES - 1,
+        };
+        let (initial, initial_end, range_end) =
+            super::bounded_media_index_window(full_range, true).expect("first lazy window");
+        assert_eq!(initial.start, 0);
+        assert_eq!(initial.end_inclusive + 1, super::LAZY_INDEX_WINDOW_BYTES);
+        assert_eq!(initial_end, super::LAZY_INDEX_WINDOW_BYTES);
+        assert_eq!(range_end, 10 * super::LAZY_INDEX_WINDOW_BYTES);
+
+        let (second, second_end) =
+            super::next_lazy_media_index_window(initial_end, range_end).expect("second window");
+        assert_eq!(second.start, initial.end_inclusive + 1);
+        assert_eq!(second.end_inclusive + 1, 2 * super::LAZY_INDEX_WINDOW_BYTES);
+        assert_eq!(second_end, 2 * super::LAZY_INDEX_WINDOW_BYTES);
+
+        let (final_window, final_end) =
+            super::next_lazy_media_index_window(9 * super::LAZY_INDEX_WINDOW_BYTES, range_end)
+                .expect("final window");
+        assert_eq!(final_window.start, 9 * super::LAZY_INDEX_WINDOW_BYTES);
+        assert_eq!(final_window.end_inclusive + 1, range_end);
+        assert_eq!(final_end, range_end);
+
+        let short_range = super::ByteRange {
+            start: 0,
+            end_inclusive: super::LAZY_INDEX_WINDOW_BYTES / 2 - 1,
+        };
+        let (short_index, short_end, short_total) =
+            super::bounded_media_index_window(short_range, true).expect("short explicit range");
+        assert_eq!(short_index.end_inclusive, short_range.end_inclusive);
+        assert_eq!(short_end, short_total);
+        assert!(super::bounded_media_index_window(
+            super::ByteRange {
+                start: 0,
+                end_inclusive: u64::MAX
+            },
+            true
+        )
+        .is_err());
     }
 
     #[test]
