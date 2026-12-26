@@ -274,8 +274,7 @@ impl CencMp4Index {
         metadata_patches.extend(parsed.metadata_patches);
         validate_metadata_patches(&mut metadata_patches, file_length)?;
 
-        let sidx_segments =
-            validated_sidx_segments(metadata.sidx_segments, scan_cursor);
+        let sidx_segments = validated_sidx_segments(metadata.sidx_segments, scan_cursor);
         let effective_cursor = sidx_segments
             .last()
             .map_or(scan_cursor, |segment| segment.end);
@@ -1490,10 +1489,7 @@ fn scan_lazy_fragment_headers_unlocked<R: Read + Seek>(
     Ok(())
 }
 
-fn validated_sidx_segments(
-    segments: Vec<SidxSegment>,
-    scan_cursor: u64,
-) -> Vec<SidxSegment> {
+fn validated_sidx_segments(segments: Vec<SidxSegment>, scan_cursor: u64) -> Vec<SidxSegment> {
     if segments
         .first()
         .is_some_and(|first| first.start == scan_cursor)
@@ -3042,7 +3038,6 @@ mod tests {
             Err(crate::MediaError::InvalidBox(_))
         ));
     }
-
 
     #[test]
     fn sidx_parser_checks_reference_bounds_and_offsets() -> Result<(), Box<dyn std::error::Error>> {

@@ -1286,8 +1286,7 @@ impl HostMediaSource {
                     }
                     let mut diagnostic = lock_unpoison(&self.diagnostics);
                     diagnostic.stage = "mp4_magic_sniff_failed".to_owned();
-                    diagnostic.last_error =
-                        "unable_to_sniff_media_header_without_key".to_owned();
+                    diagnostic.last_error = "unable_to_sniff_media_header_without_key".to_owned();
                     return Err(RpcError::InvalidRequest);
                 }
             }
@@ -2966,10 +2965,7 @@ mod tests {
             Some("https://media.example.invalid/backup.mp4".to_owned())
         );
         assert_eq!(
-            super::resolve_https_redirect(
-                "HTTPS://media.example.invalid/a/video.mp4",
-                "/next.mp4"
-            ),
+            super::resolve_https_redirect("HTTPS://media.example.invalid/a/video.mp4", "/next.mp4"),
             Some("https://media.example.invalid/next.mp4".to_owned())
         );
         assert_eq!(
