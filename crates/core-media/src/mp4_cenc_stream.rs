@@ -2985,8 +2985,7 @@ mod tests {
     use super::{CencMp4Index, CencMp4Reader, CencStreamTransform, parse_sidx_segments};
 
     #[test]
-    fn sidx_parser_checks_reference_bounds_and_offsets(
-    ) -> Result<(), Box<dyn std::error::Error>> {
+    fn sidx_parser_checks_reference_bounds_and_offsets() -> Result<(), Box<dyn std::error::Error>> {
         let mut bytes = Vec::new();
         bytes.extend_from_slice(&44_u32.to_be_bytes());
         bytes.extend_from_slice(b"sidx");
