@@ -1228,158 +1228,7 @@ impl V103CatalogProtocol {
             .get("data")
             .and_then(Value::as_object)
             .ok_or_else(|| protocol("catalog.series_detail.data"))?;
-        let video_rows = object_list_limited(
-            data.get("video_data"),
-            SERIES_DETAIL_VIDEO_LIMIT,
-            "catalog.series_detail.video_data",
-        )?;
-        if video_rows.len() != 1 {
-            return Err(protocol("catalog.series_detail.video_data_count"));
-        }
-        let video = video_rows[0]
-            .as_object()
-            .ok_or_else(|| protocol("catalog.series_detail.video_data_object"))?;
-        let id = preferred_wire_string(video.get("series_id_str"), video.get("series_id"))?;
-        if !valid_catalog_series_id(&id) {
-            return Err(protocol("catalog.series_detail.series_id"));
-        }
-        let title = strict_optional_text(video.get("series_title"), "catalog.series_detail.title")?
-            .trim()
-            .to_owned();
-        let intro = strict_optional_text(video.get("series_intro"), "catalog.series_detail.intro")?
-            .trim()
-            .to_owned();
-        let cover = strict_optional_text(video.get("series_cover"), "catalog.series_detail.cover")?
-            .trim()
-            .to_owned();
-        if title.is_empty()
-            || title.len() > SERIES_DETAIL_TEXT_LIMIT
-            || intro.len() > 4096
-            || cover.len() > 2048
-            || has_control_chars(&title)
-            || has_disallowed_control_chars(&intro)
-            || has_control_chars(&cover)
-        {
-            return Err(protocol("catalog.series_detail.metadata"));
-        }
-        let mut episode_count = series_detail_json_int(
-            video.get("episode_cnt"),
-            "catalog.series_detail.episode_count",
-        )?;
-        if !(0..=100_000).contains(&episode_count) {
-            return Err(protocol("catalog.series_detail.episode_count"));
-        }
-        let status =
-            series_detail_json_int(video.get("series_status"), "catalog.series_detail.status")?;
-        let pay_type = video
-            .get("pay_info")
-            .and_then(Value::as_object)
-            .map(|pay| {
-                series_detail_json_int(pay.get("pay_type"), "catalog.series_detail.pay_type")
-            })
-            .transpose()?
-            .unwrap_or(0);
-        let content_type = series_detail_json_int(
-            video.get("content_type"),
-            "catalog.series_detail.content_type",
-        )?;
-        let created_at_unix = series_detail_json_int(
-            video.get("create_time"),
-            "catalog.series_detail.create_time",
-        )?;
-        let is_multi_season = bool_value(
-            video.get("is_multi_season"),
-            "catalog.series_detail.is_multi_season",
-        )?;
-        let season_index = series_detail_wire_int(
-            video.get("season_index"),
-            0,
-            1000,
-            "catalog.series_detail.season_index",
-        )?;
-        let mut related_album_id = wire_string(video.get("related_album_id"))?;
-        let mut related_novel_book_id = wire_string(video.get("related_novel_book_id"))?;
-        if related_album_id == "0" {
-            related_album_id.clear();
-        }
-        if related_novel_book_id == "0" {
-            related_novel_book_id.clear();
-        }
-        if (!related_album_id.is_empty() && !valid_catalog_series_id(&related_album_id))
-            || (!related_novel_book_id.is_empty()
-                && !valid_catalog_series_id(&related_novel_book_id))
-        {
-            return Err(protocol("catalog.series_detail.relationship_id"));
-        }
-        let novel = parse_series_detail_novel(data.get("video_relate_book"))?;
-        let right_text = strict_optional_text(
-            video.get("episode_right_text"),
-            "catalog.series_detail.right_text",
-        )?
-        .trim()
-        .to_owned();
-        if right_text.len() > SERIES_DETAIL_TEXT_LIMIT || has_control_chars(&right_text) {
-            return Err(protocol("catalog.series_detail.right_text"));
-        }
-        let subtitles = parse_series_detail_subtitles(video.get("series_sub_title_list"))?;
-        let secondary_infos = parse_series_detail_secondary(video.get("secondary_infos"))?;
-        let platform = series_detail_wire_int(
-            video.get("video_platform"),
-            0,
-            255,
-            "catalog.series_detail.platform",
-        )?;
-        let age_gate = video
-            .get("age_gate_info")
-            .and_then(Value::as_object)
-            .map(|age| {
-                series_detail_wire_int(
-                    age.get("age_gate"),
-                    0,
-                    255,
-                    "catalog.series_detail.age_gate",
-                )
-            })
-            .transpose()?
-            .unwrap_or(0);
-        let heat = series_detail_flexible_nonnegative_wire_int(video.get("hot_score"));
-        let play_count = series_detail_flexible_nonnegative_wire_int(video.get("series_play_cnt"));
-        let follow_count = series_detail_flexible_nonnegative_wire_int(video.get("followed_cnt"));
-        let digg_count = series_detail_flexible_nonnegative_wire_int(video.get("digg_cnt"));
-        let episodes = parse_series_detail_episodes(video.get("video_list"), &id, &intro)?;
-        if episode_count == 0 {
-            episode_count = i64::try_from(episodes.len())
-                .map_err(|_| protocol("catalog.series_detail.episode_count"))?;
-        }
-        Ok(CatalogSeriesDetail {
-            item: CatalogItem {
-                id,
-                title,
-                description: intro,
-                cover_url: cover.clone(),
-                cover_expires_at: cover_expiry(&cover).unwrap_or_default(),
-                episode_count,
-            },
-            status,
-            pay_type,
-            content_type,
-            created_at_unix,
-            is_multi_season,
-            season_index,
-            related_album_id,
-            related_novel_book_id,
-            novel,
-            right_text,
-            subtitles,
-            secondary_infos,
-            platform,
-            age_gate,
-            heat,
-            play_count,
-            follow_count,
-            digg_count,
-            episodes,
-        })
+        Self::parse_series_detail_data(data)
     }
 
     /// Normalizes a caller's SeriesBatch inputs before any network operation.
@@ -1521,13 +1370,7 @@ impl V103CatalogProtocol {
                     .cloned()
                     .unwrap_or(Value::Null),
             );
-            let wrapped = serde_json::json!({
-                "code": 0,
-                "data": Value::Object(row_data)
-            });
-            let encoded = serde_json::to_vec(&wrapped)
-                .map_err(|_| protocol("catalog.series_batch.row_encode"))?;
-            let detail = self.parse_series_detail_response(status_code, &encoded)?;
+            let detail = Self::parse_series_detail_data(&row_data)?;
             if detail.item.id != key {
                 return Err(protocol("catalog.series_batch.identity_mismatch"));
             }
@@ -2268,6 +2111,163 @@ impl V103CatalogProtocol {
             signed: true,
         })
     }
+
+    fn parse_series_detail_data(
+        data: &serde_json::Map<String, Value>,
+    ) -> Result<CatalogSeriesDetail, CoreError> {
+        let video_rows = object_list_limited(
+            data.get("video_data"),
+            SERIES_DETAIL_VIDEO_LIMIT,
+            "catalog.series_detail.video_data",
+        )?;
+        if video_rows.len() != 1 {
+            return Err(protocol("catalog.series_detail.video_data_count"));
+        }
+        let video = video_rows[0]
+            .as_object()
+            .ok_or_else(|| protocol("catalog.series_detail.video_data_object"))?;
+        let id = preferred_wire_string(video.get("series_id_str"), video.get("series_id"))?;
+        if !valid_catalog_series_id(&id) {
+            return Err(protocol("catalog.series_detail.series_id"));
+        }
+        let title = strict_optional_text(video.get("series_title"), "catalog.series_detail.title")?
+            .trim()
+            .to_owned();
+        let intro = strict_optional_text(video.get("series_intro"), "catalog.series_detail.intro")?
+            .trim()
+            .to_owned();
+        let cover = strict_optional_text(video.get("series_cover"), "catalog.series_detail.cover")?
+            .trim()
+            .to_owned();
+        if title.is_empty()
+            || title.len() > SERIES_DETAIL_TEXT_LIMIT
+            || intro.len() > 4096
+            || cover.len() > 2048
+            || has_control_chars(&title)
+            || has_disallowed_control_chars(&intro)
+            || has_control_chars(&cover)
+        {
+            return Err(protocol("catalog.series_detail.metadata"));
+        }
+        let mut episode_count = series_detail_json_int(
+            video.get("episode_cnt"),
+            "catalog.series_detail.episode_count",
+        )?;
+        if !(0..=100_000).contains(&episode_count) {
+            return Err(protocol("catalog.series_detail.episode_count"));
+        }
+        let status =
+            series_detail_json_int(video.get("series_status"), "catalog.series_detail.status")?;
+        let pay_type = video
+            .get("pay_info")
+            .and_then(Value::as_object)
+            .map(|pay| {
+                series_detail_json_int(pay.get("pay_type"), "catalog.series_detail.pay_type")
+            })
+            .transpose()?
+            .unwrap_or(0);
+        let content_type = series_detail_json_int(
+            video.get("content_type"),
+            "catalog.series_detail.content_type",
+        )?;
+        let created_at_unix = series_detail_json_int(
+            video.get("create_time"),
+            "catalog.series_detail.create_time",
+        )?;
+        let is_multi_season = bool_value(
+            video.get("is_multi_season"),
+            "catalog.series_detail.is_multi_season",
+        )?;
+        let season_index = series_detail_wire_int(
+            video.get("season_index"),
+            0,
+            1000,
+            "catalog.series_detail.season_index",
+        )?;
+        let mut related_album_id = wire_string(video.get("related_album_id"))?;
+        let mut related_novel_book_id = wire_string(video.get("related_novel_book_id"))?;
+        if related_album_id == "0" {
+            related_album_id.clear();
+        }
+        if related_novel_book_id == "0" {
+            related_novel_book_id.clear();
+        }
+        if (!related_album_id.is_empty() && !valid_catalog_series_id(&related_album_id))
+            || (!related_novel_book_id.is_empty()
+                && !valid_catalog_series_id(&related_novel_book_id))
+        {
+            return Err(protocol("catalog.series_detail.relationship_id"));
+        }
+        let novel = parse_series_detail_novel(data.get("video_relate_book"))?;
+        let right_text = strict_optional_text(
+            video.get("episode_right_text"),
+            "catalog.series_detail.right_text",
+        )?
+        .trim()
+        .to_owned();
+        if right_text.len() > SERIES_DETAIL_TEXT_LIMIT || has_control_chars(&right_text) {
+            return Err(protocol("catalog.series_detail.right_text"));
+        }
+        let subtitles = parse_series_detail_subtitles(video.get("series_sub_title_list"))?;
+        let secondary_infos = parse_series_detail_secondary(video.get("secondary_infos"))?;
+        let platform = series_detail_wire_int(
+            video.get("video_platform"),
+            0,
+            255,
+            "catalog.series_detail.platform",
+        )?;
+        let age_gate = video
+            .get("age_gate_info")
+            .and_then(Value::as_object)
+            .map(|age| {
+                series_detail_wire_int(
+                    age.get("age_gate"),
+                    0,
+                    255,
+                    "catalog.series_detail.age_gate",
+                )
+            })
+            .transpose()?
+            .unwrap_or(0);
+        let heat = series_detail_flexible_nonnegative_wire_int(video.get("hot_score"));
+        let play_count = series_detail_flexible_nonnegative_wire_int(video.get("series_play_cnt"));
+        let follow_count = series_detail_flexible_nonnegative_wire_int(video.get("followed_cnt"));
+        let digg_count = series_detail_flexible_nonnegative_wire_int(video.get("digg_cnt"));
+        let episodes = parse_series_detail_episodes(video.get("video_list"), &id, &intro)?;
+        if episode_count == 0 {
+            episode_count = i64::try_from(episodes.len())
+                .map_err(|_| protocol("catalog.series_detail.episode_count"))?;
+        }
+        Ok(CatalogSeriesDetail {
+            item: CatalogItem {
+                id,
+                title,
+                description: intro,
+                cover_url: cover.clone(),
+                cover_expires_at: cover_expiry(&cover).unwrap_or_default(),
+                episode_count,
+            },
+            status,
+            pay_type,
+            content_type,
+            created_at_unix,
+            is_multi_season,
+            season_index,
+            related_album_id,
+            related_novel_book_id,
+            novel,
+            right_text,
+            subtitles,
+            secondary_infos,
+            platform,
+            age_gate,
+            heat,
+            play_count,
+            follow_count,
+            digg_count,
+            episodes,
+        })
+    }
 }
 
 fn series_detail_json_int(value: Option<&Value>, op: &str) -> Result<i64, CoreError> {
@@ -2579,10 +2579,13 @@ fn parse_series_detail_episodes(
         if number < 1 {
             return Err(protocol("catalog.series_detail.episode_number"));
         }
-        let raw_title =
-            strict_optional_text(object.get("title"), "catalog.series_detail.episode_title")?
-                .trim()
-                .to_owned();
+        let raw_title = strict_optional_text(
+            object.get("title"),
+            "catalog.series_detail.episode_title",
+        )?
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
         let title = if raw_title.is_empty() || raw_title == series_intro || repeated_title {
             format!("第{number}集")
         } else {
