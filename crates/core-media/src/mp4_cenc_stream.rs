@@ -3771,6 +3771,53 @@ mod tests {
             transform.transform_chunk(&mut actual)?;
             assert_eq!(actual.as_slice(), PLAIN);
         }
+
+        // A bounded but misaligned sidx skips the first fragment and references
+        // only the final two. build_lazy must reject the map and linearly index
+        // from the first post-moov moof rather than pass the first ciphertext through.
+        let mut misaligned_payload = vec![0, 0, 0, 0];
+        misaligned_payload.extend_from_slice(&1u32.to_be_bytes());
+        misaligned_payload.extend_from_slice(&1000u32.to_be_bytes());
+        misaligned_payload.extend_from_slice(&0u32.to_be_bytes());
+        misaligned_payload.extend_from_slice(&segment_size.to_be_bytes());
+        misaligned_payload.extend_from_slice(&0u16.to_be_bytes());
+        misaligned_payload.extend_from_slice(&2u16.to_be_bytes());
+        for _ in 0..2 {
+            misaligned_payload.extend_from_slice(&segment_size.to_be_bytes());
+            misaligned_payload.extend_from_slice(&1000u32.to_be_bytes());
+            misaligned_payload.extend_from_slice(&[0, 0, 0, 0]);
+        }
+        let misaligned_sidx = box_bytes(b"sidx", &misaligned_payload);
+        let mut misaligned_file = box_bytes(b"pssh", &[0, 0, 0, 0]);
+        misaligned_file.extend_from_slice(&moov);
+        misaligned_file.extend_from_slice(&misaligned_sidx);
+        let mut first_misaligned_sample = 0u64;
+        for fragment in 0..3 {
+            misaligned_file.extend_from_slice(&moof);
+            let sample_offset = misaligned_file.len() as u64 + 8;
+            if fragment == 0 {
+                first_misaligned_sample = sample_offset;
+            }
+            misaligned_file.extend_from_slice(&mdat);
+        }
+
+        let fallback_index = CencMp4Index::build_lazy(Cursor::new(misaligned_file.clone()))?;
+        let mut fallback_source = Cursor::new(misaligned_file.clone());
+        let first_snapshot = fallback_index.index_for_range(
+            &mut fallback_source,
+            first_misaligned_sample..first_misaligned_sample + ciphertext.len() as u64,
+        )?;
+        assert_eq!(first_snapshot.encrypted_sample_count(), 1);
+        let mut first_transform = CencStreamTransform::new(
+            Arc::new(first_snapshot),
+            Some(&KEY),
+            first_misaligned_sample,
+        )?;
+        let mut first_actual = misaligned_file[first_misaligned_sample as usize
+            ..first_misaligned_sample as usize + ciphertext.len()]
+            .to_vec();
+        first_transform.transform_chunk(&mut first_actual)?;
+        assert_eq!(first_actual.as_slice(), PLAIN);
         Ok(())
     }
 

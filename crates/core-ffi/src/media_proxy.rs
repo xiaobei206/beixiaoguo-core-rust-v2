@@ -2194,8 +2194,8 @@ fn strip_https_prefix(url: &str) -> Option<&str> {
     let scheme = url.get(..8)?;
     scheme
         .eq_ignore_ascii_case("https://")
-        .then(|| url.get(8..))
-        .flatten()
+        .then_some(())
+        .and_then(|_| url.get(8..))
 }
 
 fn resolve_https_redirect(current_url: &str, location: &str) -> Option<String> {
