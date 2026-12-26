@@ -21,7 +21,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          git diff-tree --no-commit-id --name-only -r "$GITHUB_SHA" |
+          git show --pretty=format: --name-only "$GITHUB_SHA" |
           while IFS= read -r note; do
             [[ "$note" == .github/release-notes/*.md ]] || continue
             tag="$(basename "$note" .md)"
