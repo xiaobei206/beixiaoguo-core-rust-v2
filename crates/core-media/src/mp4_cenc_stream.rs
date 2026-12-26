@@ -2985,7 +2985,8 @@ mod tests {
     use super::{CencMp4Index, CencMp4Reader, CencStreamTransform, parse_sidx_segments};
 
     #[test]
-    fn sidx_parser_checks_reference_bounds_and_offsets() {
+    fn sidx_parser_checks_reference_bounds_and_offsets(
+    ) -> Result<(), Box<dyn std::error::Error>> {
         let mut bytes = Vec::new();
         bytes.extend_from_slice(&44_u32.to_be_bytes());
         bytes.extend_from_slice(b"sidx");
@@ -2997,15 +2998,17 @@ mod tests {
         bytes.extend_from_slice(&0_u16.to_be_bytes());
         bytes.extend_from_slice(&1_u16.to_be_bytes());
         bytes.extend_from_slice(&256_u32.to_be_bytes());
-        bytes.extend_from_slice(&1000_u32.to_be_bytes());
+        bytes.extend_from_slice(&1000u32.to_be_bytes());
         bytes.extend_from_slice(&[0, 0, 0, 0]);
         assert_eq!(bytes.len(), 44);
-        let segments = parse_sidx_segments(&bytes, 100, 500).expect("valid bounded sidx");
+        let segments = parse_sidx_segments(&bytes, 100, 500)
+            .ok_or_else(|| std::io::Error::other("valid bounded sidx did not parse"))?;
         assert_eq!(segments.len(), 1);
         assert_eq!(segments[0].start, 144);
         assert_eq!(segments[0].end, 400);
         assert!(!segments[0].scanned);
         assert!(parse_sidx_segments(&bytes, 100, 300).is_none());
+        Ok(())
     }
     use crate::mp4_cenc::{SampleEncryptionEntry, SubsampleEncryption};
     use crate::{AES_BLOCK_BYTES, CencCipher};
