@@ -1,6 +1,9 @@
 #[cfg(test)]
 mod tests {
-    use super::{CatalogAlbum, V103CatalogProtocol};
+    use super::{
+        CatalogAlbum, V103CatalogProtocol, HOT_AGGREGATE_LIMIT, HOT_BOARD_LIMIT, HOT_ROW_LIMIT,
+        HOT_TOPIC_LIMIT,
+    };
     use crate::transport::{
         CancellationToken, HttpClient, HttpResponse, RedirectPolicy, RequestBudget, RoundTripper,
         TransportLimits, parse_absolute_url,

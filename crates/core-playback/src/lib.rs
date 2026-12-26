@@ -1073,7 +1073,10 @@ pub fn parse_v103_playback_response(
     let fallback_api = if !fallback_api.is_empty() {
         fallback_api
     } else {
-        model.get("fallback_api").map(|value| fallback_api_value(value, 0)).unwrap_or_default()
+        model
+            .get("fallback_api")
+            .map(|value| fallback_api_value(value, 0))
+            .unwrap_or_default()
     };
     let video_id = flex_string_field(model, "video_id");
     let media_type = flex_string_field(model, "media_type");
@@ -1084,8 +1087,12 @@ pub fn parse_v103_playback_response(
                 number
             } else if let Some(text) = value.as_str() {
                 let trimmed = text.trim();
-                if trimmed.is_empty() { 0.0 } else {
-                    trimmed.parse::<f64>().map_err(|_| PlaybackError::InvalidResponse)?
+                if trimmed.is_empty() {
+                    0.0
+                } else {
+                    trimmed
+                        .parse::<f64>()
+                        .map_err(|_| PlaybackError::InvalidResponse)?
                 }
             } else {
                 return Err(PlaybackError::InvalidResponse);
@@ -1134,9 +1141,15 @@ pub fn parse_v103_playback_response(
     for item in items {
         match parse_stream(item) {
             Ok(stream) => {
-                if !stream.url.is_empty() { streams.push(stream); }
+                if !stream.url.is_empty() {
+                    streams.push(stream);
+                }
             }
-            Err(error) => if first_parse_error.is_none() { first_parse_error = Some(error); },
+            Err(error) => {
+                if first_parse_error.is_none() {
+                    first_parse_error = Some(error);
+                }
+            }
         }
     }
     if streams.is_empty() {
@@ -1427,7 +1440,9 @@ fn parse_stream(item: Value) -> Result<PlaybackStreamCandidate, PlaybackError> {
         .filter(|value| !value.is_empty())
         .unwrap_or_else(|| string_field(object, "spade_a"))
         .to_owned();
-    if encryption.is_empty() && !wrapped.is_empty() { encryption = "spade".to_owned(); }
+    if encryption.is_empty() && !wrapped.is_empty() {
+        encryption = "spade".to_owned();
+    }
     let encrypt_info_marker = match encrypt_info {
         None | Some(Value::Null) => false,
         _ if info_object.is_some() => false,

@@ -806,10 +806,24 @@ impl<'a, P: PlaybackProfile> PlaybackResolver<'a, P> {
                 Ok(response) => response,
                 Err(error) => {
                     let kind = error_kind(error, "request");
-                    diagnostics.push(attempt_record(route, attempt, "request", Some(kind), 0, false, 0));
-                    if route == PlaybackRoute::VideoTab && attempt < attempts
-                        && matches!(kind, PlaybackFailureKind::Transport | PlaybackFailureKind::Timeout)
-                    { continue; }
+                    diagnostics.push(attempt_record(
+                        route,
+                        attempt,
+                        "request",
+                        Some(kind),
+                        0,
+                        false,
+                        0,
+                    ));
+                    if route == PlaybackRoute::VideoTab
+                        && attempt < attempts
+                        && matches!(
+                            kind,
+                            PlaybackFailureKind::Transport | PlaybackFailureKind::Timeout
+                        )
+                    {
+                        continue;
+                    }
                     return (
                         RouteOutcome { candidate: None, failure: Some(failure(kind, Some(route), "request", 0)) },
                         diagnostics,
@@ -834,7 +848,12 @@ impl<'a, P: PlaybackProfile> PlaybackResolver<'a, P> {
                 ));
                 if route == PlaybackRoute::VideoTab
                     && attempt < attempts
-                    && matches!(kind, PlaybackFailureKind::RouteUnavailable | PlaybackFailureKind::Transport | PlaybackFailureKind::Timeout)
+                    && matches!(
+                        kind,
+                        PlaybackFailureKind::RouteUnavailable
+                            | PlaybackFailureKind::Transport
+                            | PlaybackFailureKind::Timeout
+                    )
                 {
                     continue;
                 }

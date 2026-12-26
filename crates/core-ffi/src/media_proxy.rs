@@ -2020,7 +2020,7 @@ async fn transform_stream_chunk(
     Ok(writable.freeze())
 }
 
-async fn next_upstream_chunk(state: &mut NativeMediaStreamState) -> Option<io::Result<Bytes>>
+async fn next_upstream_chunk(state: &mut NativeMediaStreamState) -> Option<io::Result<Bytes>> {
     let cancellation = state.cancellation.clone();
     let stream_cancel = state.stream_cancel.clone();
     let close_token = state.close_token.clone();
