@@ -259,6 +259,32 @@ struct CacheState {
     closed: bool,
 }
 
+struct RefreshFlightGuard<'a> {
+    state: &'a Mutex<CacheState>,
+    flight: Arc<RefreshFlight>,
+    completed: bool,
+}
+
+impl Drop for RefreshFlightGuard<'_> {
+    fn drop(&mut self) {
+        if self.completed {
+            return;
+        }
+        {
+            let mut state = lock_unpoisoned(self.state);
+            if state
+                .refresh
+                .as_ref()
+                .is_some_and(|current| Arc::ptr_eq(current, &self.flight))
+            {
+                state.refresh = None;
+            }
+        }
+        self.flight
+            .complete(Err(PlaybackIdentityError::RefreshFailed));
+    }
+}
+
 /// A single-flight, process-local identity cache. Failed refreshes preserve the
 /// last good identity; invalidate and close cancel publication and wake waiters.
 pub struct PlaybackIdentityCache {
@@ -373,6 +399,11 @@ impl PlaybackIdentityCache {
         if !is_owner {
             return wait_for_flight(&flight, caller_cancel);
         }
+        let mut flight_guard = RefreshFlightGuard {
+            state: &self.state,
+            flight: Arc::clone(&flight),
+            completed: false,
+        };
 
         let Some(refresh_fn) = refresh_fn.take() else {
             return Err(PlaybackIdentityError::InvalidArgument);
@@ -435,6 +466,7 @@ impl PlaybackIdentityCache {
         // The state-locked decision above linearizes cancellation vs publication.
         // Do not report Canceled after a successful value was already committed.
         flight.complete(result.clone());
+        flight_guard.completed = true;
         result
     }
 
@@ -567,6 +599,24 @@ mod tests {
             identity("three")
         })?;
         assert_eq!(expired.1, 3);
+        Ok(())
+    }
+
+    #[test]
+    fn refresh_unwind_clears_single_flight_for_the_next_request()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let cache = PlaybackIdentityCache::new(Duration::from_secs(60))?;
+        let unwound = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let _ = cache.get(false, Instant::now(), &CancellationToken::new(), |_| {
+                std::panic::resume_unwind(Box::new("synthetic refresh unwind"));
+            });
+        }));
+        assert!(unwound.is_err());
+
+        let recovered = cache.get(false, Instant::now(), &CancellationToken::new(), |_| {
+            identity("after-unwind")
+        })?;
+        assert_eq!(recovered.0.device_id(), "device-after-unwind");
         Ok(())
     }
 
