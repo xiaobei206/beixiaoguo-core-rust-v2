@@ -1447,6 +1447,7 @@ fn simon_key_schedule() -> Result<[u64; 72], CoreError> {
             }
             Some(k)
         })
+        .as_ref()
         .copied()
         .ok_or_else(|| CoreError::new(ErrorCode::SignatureInvalid, "signer.argus.sign_key"))
 }
