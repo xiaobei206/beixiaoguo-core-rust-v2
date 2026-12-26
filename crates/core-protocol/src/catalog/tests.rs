@@ -3731,3 +3731,115 @@ const SHORT_FILTER_KEYS: [&str; 8] = [
     "sort",
     "category_dim_theme",
 ];
+
+
+#[cfg(test)]
+mod audit_pagination_regressions {
+    use super::{
+        CatalogShortFilterOptions, CatalogShortFilterResolvedOptions, CatalogShortFilterResult,
+        CatalogShortRankItem, CatalogShortRankResolvedOptions, CatalogShortRankResponse,
+        V103CatalogProtocol,
+    };
+    use core_model::CatalogItem;
+    use std::collections::BTreeMap;
+
+    fn seen_ids(end: usize) -> Vec<String> {
+        (1..=end).map(|id| id.to_string()).collect()
+    }
+
+    #[test]
+    fn short_filter_keeps_paginating_after_seen_window_exceeds_300()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let resolved = CatalogShortFilterResolvedOptions {
+            selections: BTreeMap::new(),
+            offset: 280,
+            seen: seen_ids(290),
+            session: "session-01".to_owned(),
+        };
+        let result = CatalogShortFilterResult {
+            items: (291..=308)
+                .map(|id| CatalogItem {
+                    id: id.to_string(),
+                    title: format!("series-{id}"),
+                    ..CatalogItem::default()
+                })
+                .collect(),
+            next_offset: 298,
+            has_more: true,
+            session_id: "session-01".to_owned(),
+            ..CatalogShortFilterResult::default()
+        };
+
+        let page = V103CatalogProtocol::build_short_filter_page(&result, &resolved)?;
+        assert!(page.has_more);
+        let cursor = V103CatalogProtocol::decode_short_filter_cursor(&page.cursor)?
+            .ok_or("short-filter cursor missing")?;
+        assert_eq!(cursor.seen.len(), 300);
+        assert_eq!(cursor.seen.first().map(String::as_str), Some("9"));
+        assert_eq!(cursor.seen.last().map(String::as_str), Some("308"));
+
+        let resumed = V103CatalogProtocol::resolve_short_filter_options(
+            &CatalogShortFilterOptions {
+                cursor: page.cursor,
+                ..CatalogShortFilterOptions::default()
+            },
+        )?;
+        assert_eq!(resumed.seen.len(), 300);
+        assert_eq!(resumed.offset, 298);
+        assert_eq!(resumed.session, "session-01");
+        Ok(())
+    }
+
+    #[test]
+    fn short_rank_keeps_paginating_after_seen_window_exceeds_300()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let resolved = CatalogShortRankResolvedOptions {
+            content: "all".to_owned(),
+            board: String::new(),
+            offset: 100,
+            seen: seen_ids(290),
+            session: "session-01".to_owned(),
+        };
+        let response = CatalogShortRankResponse {
+            items: (291..=308)
+                .map(|id| CatalogShortRankItem {
+                    series_id: id.to_string(),
+                    title: format!("series-{id}"),
+                    ..CatalogShortRankItem::default()
+                })
+                .collect(),
+            next_offset: 120,
+            has_more: true,
+            session_id: "session-01".to_owned(),
+            ..CatalogShortRankResponse::default()
+        };
+
+        let page = V103CatalogProtocol::build_short_rank_page(&response, &resolved)?;
+        assert!(page.has_more);
+        let cursor = V103CatalogProtocol::decode_short_rank_cursor(&page.cursor)?
+            .ok_or("short-rank cursor missing")?;
+        assert_eq!(cursor.seen.len(), 300);
+        assert_eq!(cursor.seen.first().map(String::as_str), Some("9"));
+        assert_eq!(cursor.seen.last().map(String::as_str), Some("308"));
+
+        let resumed = V103CatalogProtocol::resolve_short_rank_options(
+            &super::CatalogShortRankOptions {
+                cursor: page.cursor,
+                ..super::CatalogShortRankOptions::default()
+            },
+        )?;
+        assert_eq!(resumed.seen.len(), 300);
+        assert_eq!(resumed.offset, 120);
+        assert_eq!(resumed.session, "session-01");
+        Ok(())
+    }
+
+    #[test]
+    fn series_seasons_ignores_cells_without_show_type() -> Result<(), Box<dyn std::error::Error>> {
+        let response = br#"{"code":0,"data":[{},{"cell_data":[{"not_a_season":true}]}]}"#;
+        let seasons =
+            V103CatalogProtocol::default().parse_series_seasons_response(200, response)?;
+        assert!(seasons.is_empty());
+        Ok(())
+    }
+}
