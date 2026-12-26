@@ -2143,11 +2143,8 @@ impl Client {
             .playback
             .as_ref()
             .map_or(&[][..], |playback| playback.streams.as_slice());
-        let cenc_registration = register_playback_cenc_keys(
-            &self.media_proxy,
-            playback_streams,
-            selected_stream_url,
-        );
+        let cenc_registration =
+            register_playback_cenc_keys(&self.media_proxy, playback_streams, selected_stream_url);
         let cenc_key_failures = cenc_registration.failures;
         let cenc_registered_url_count = cenc_registration.registered_url_count;
         let cenc_proxy_decryption_armed = cenc_registration.selected_stream_armed;
@@ -2474,7 +2471,7 @@ struct CencProxyRegistration {
 
 fn register_playback_cenc_keys(
     media_proxy: &crate::media_proxy::MediaProxyManager,
-    streams: &[core_playback::PlaybackStreamCandidate],
+    streams: &[core_playback::PlaybackStream],
     selected_stream_url: Option<&str>,
 ) -> CencProxyRegistration {
     let mut failures = Vec::new();
@@ -2823,19 +2820,15 @@ mod mobile_argument_tests {
         ));
 
         let manager = crate::media_proxy::MediaProxyManager::default();
-        let registration = register_playback_cenc_keys(
-            &manager,
-            &parsed.streams,
-            Some(&stream.url),
-        );
+        let registration =
+            register_playback_cenc_keys(&manager, &parsed.streams, Some(&stream.url));
         assert!(registration.selected_stream_armed);
         assert_eq!(registration.registered_url_count, 1);
         assert!(registration.failures.is_empty());
         assert!(manager.has_cenc_key_for_url(&stream.url));
 
         let mut manifest_stream = stream.clone();
-        manifest_stream.url =
-            "https://media.example.invalid/video.mpd?token=synthetic".to_owned();
+        manifest_stream.url = "https://media.example.invalid/video.mpd?token=synthetic".to_owned();
         manifest_stream.hls = false;
         manifest_stream.dash = true;
         let manifest_manager = crate::media_proxy::MediaProxyManager::default();
@@ -2845,8 +2838,10 @@ mod mobile_argument_tests {
             Some("https://media.example.invalid/video.mpd?token=synthetic"),
         );
         assert!(!manifest_registration.selected_stream_armed);
-        assert!(!manifest_manager
-            .has_cenc_key_for_url("https://media.example.invalid/video.mpd?token=synthetic"));
+        assert!(
+            !manifest_manager
+                .has_cenc_key_for_url("https://media.example.invalid/video.mpd?token=synthetic")
+        );
         assert!(manifest_registration.failures.iter().any(|failure| {
             failure.get("reason").and_then(Value::as_str)
                 == Some("protected_container_not_supported_by_mp4_proxy")
