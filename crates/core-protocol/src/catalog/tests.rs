@@ -3883,8 +3883,9 @@ mod audit_pagination_regressions {
         let cursor = V103CatalogProtocol::decode_short_rank_cursor(&page.cursor)?
             .ok_or("short-rank cursor missing")?;
         assert_eq!(cursor.seen.len(), 300);
-        assert_eq!(cursor.seen.first().map(String::as_str), Some("9"));
-        assert_eq!(cursor.seen.last().map(String::as_str), Some("308"));
+        let expected_seen = seen_ids(308);
+        assert_eq!(cursor.seen.first(), Some(&expected_seen[8]));
+        assert_eq!(cursor.seen.last(), expected_seen.last());
 
         let resumed = V103CatalogProtocol::resolve_short_rank_options(
             &super::CatalogShortRankOptions {
