@@ -37,4 +37,35 @@ mod post_m8_query_escape_regressions {
         assert_eq!(items[0].episode_count, 2);
         Ok(())
     }
+    #[test]
+    fn discover_accepts_stringified_video_detail_in_preflight_and_append()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let cover = "https://cover.invalid/path.jpg?x-expires=1735689600";
+        let detail = json!({
+            "series_title": "Synthetic Detail",
+            "series_cover": cover,
+            "series_intro": "Fixture intro",
+            "episode_cnt": 2,
+            "video_list": []
+        });
+        let video = json!({
+            "series_id_str": "123457",
+            "title": "Fallback",
+            "cover": cover,
+            "episode_cnt": 2,
+            "video_detail": serde_json::to_string(&detail)?
+        });
+        let cells = json!([{ "video_data": [video.clone()] }]);
+        let mut aggregate = 0;
+        preflight_discover_cells(Some(&cells), 0, &mut aggregate)?;
+
+        let mut items = Vec::new();
+        append_discover_video(&video, &mut items)?;
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0].title, "Synthetic Detail");
+        assert_eq!(items[0].episode_count, 2);
+        Ok(())
+    }
+
+
 }
