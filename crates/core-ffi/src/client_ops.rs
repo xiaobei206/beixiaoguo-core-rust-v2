@@ -2778,11 +2778,6 @@ mod mobile_argument_tests {
             .and_then(Value::as_object)
             .cloned()
             .ok_or("encrypt_info missing")?;
-        let spade_a = encrypt_info
-            .get("spade_a")
-            .and_then(Value::as_str)
-            .ok_or("spade_a missing")?
-            .to_owned();
         encrypt_info.remove("encryption_method");
         stream_row["encrypt_info"] = Value::String(serde_json::to_string(&encrypt_info)?);
         rows.push(json!({
@@ -2850,9 +2845,8 @@ mod mobile_argument_tests {
             Some("https://media.example.invalid/video.mpd?token=synthetic"),
         );
         assert!(!manifest_registration.selected_stream_armed);
-        assert!(manifest_manager
-            .has_cenc_key_for_url("https://media.example.invalid/video.mpd?token=synthetic")
-            == false);
+        assert!(!manifest_manager
+            .has_cenc_key_for_url("https://media.example.invalid/video.mpd?token=synthetic"));
         assert!(manifest_registration.failures.iter().any(|failure| {
             failure.get("reason").and_then(Value::as_str)
                 == Some("protected_container_not_supported_by_mp4_proxy")
