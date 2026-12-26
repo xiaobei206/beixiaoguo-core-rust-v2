@@ -514,8 +514,9 @@ mod tests {
             Instant::now() + Duration::from_secs(3),
             limits,
         );
-        let error_code = result.err().map(|error| error.code());
-        assert_eq!(error_code, Some(core_model::ErrorCode::ResponseTooLarge));
+        assert!(result.is_err_and(|error| {
+            error.code() == core_model::ErrorCode::ResponseTooLarge
+        }));
         server.join().unwrap();
         transport.close();
     }
@@ -553,8 +554,11 @@ mod tests {
             Instant::now() + Duration::from_secs(3),
             limits,
         );
-        assert_eq!(response.as_ref().map(|response| response.status), Ok(200));
-        assert!(response.is_ok_and(|response| response.body.is_empty()));
+        assert!(response.is_ok());
+        if let Ok(response) = response {
+            assert_eq!(response.status, 200);
+            assert!(response.body.is_empty());
+        }
         server.join().unwrap();
         transport.close();
     }
