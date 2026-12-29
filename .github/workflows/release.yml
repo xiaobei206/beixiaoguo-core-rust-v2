@@ -89,7 +89,7 @@ jobs:
   ios-xcframework:
     name: Build iOS 15 XCFramework
     needs: verify
-    runs-on: macos-15
+    runs-on: macos-15-intel
     timeout-minutes: 55
     steps:
       - uses: actions/checkout@v4
