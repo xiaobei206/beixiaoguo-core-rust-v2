@@ -464,7 +464,7 @@ mod tests {
                     "lynx_data": r#"{"cell_name":"direct","cell_data":[{"cell_name":"Direct Board","video_data":[{"series_id_str":"7100000000001001","title":"Direct Work"}]}]}"#
                 },
                 {
-                    "lynx_data": r#"{"cells":[{"cell_name":"nested","cell_data":[{"cell_name":"Nested Board","video_data":[{"series_id_str":"7100000000001002","title":"Nested Work"}]}]}"#
+                    "lynx_data": r#"{"cells":[{"cell_name":"nested","cell_data":[{"cell_name":"Nested Board","video_data":[{"series_id_str":"7100000000001002","title":"Nested Work"}]}]}]}"#
                 }
             ]
         });
