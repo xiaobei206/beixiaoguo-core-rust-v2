@@ -34,6 +34,7 @@ use serde_json::{Value, json};
 
 #[cfg(test)]
 use super::host::{CallbackHost, CallbackRegistrationEncoder, CallbackSignatureBackend};
+use super::media_proxy::{DEFAULT_METADATA_RANGE_CACHE_BYTES, MAX_METADATA_RANGE_CACHE_BYTES};
 use super::{ApiError, ApiResult, Client, api_error_from_core, lock_unpoison};
 
 const MAX_TRACKED_SEARCH_SOURCES: usize = 8;
@@ -511,6 +512,7 @@ impl Client {
             "StartMediaProxy" => Some(self.start_media_proxy(args)),
             "StopMediaProxy" => Some(self.stop_media_proxy()),
             "GetMediaProxyStatus" => Some(self.media_proxy_status()),
+            "SetMediaProxyCacheLimit" => Some(self.set_media_proxy_cache_limit(args)),
             "RegisterMediaProxyStream" => Some(self.register_media_proxy_stream(args)),
             "UnregisterMediaProxyStream" => Some(self.unregister_media_proxy_stream(args)),
             _ => None,
@@ -546,6 +548,25 @@ impl Client {
 
     fn stop_media_proxy(&self) -> ApiResult<Value> {
         Ok(json!({ "stopped": self.media_proxy.stop(), "active": false }))
+    }
+
+    fn set_media_proxy_cache_limit(&self, args: &Value) -> ApiResult<Value> {
+        let max_bytes = service_usize(args, "max_bytes", DEFAULT_METADATA_RANGE_CACHE_BYTES)?;
+        if max_bytes > MAX_METADATA_RANGE_CACHE_BYTES {
+            return Err(ApiError::new(
+                "invalid_argument",
+                "max_bytes exceeds the bounded Core native media Range-cache limit.",
+            ));
+        }
+        let active_streams_updated = self
+            .media_proxy
+            .set_range_cache_limit_bytes(max_bytes)
+            .map_err(|message| ApiError::new("invalid_state", message))?;
+        Ok(json!({
+            "max_bytes_per_stream": max_bytes,
+            "active_streams_updated": active_streams_updated,
+            "max_bytes_per_stream_limit": MAX_METADATA_RANGE_CACHE_BYTES
+        }))
     }
 
     fn media_proxy_status(&self) -> ApiResult<Value> {

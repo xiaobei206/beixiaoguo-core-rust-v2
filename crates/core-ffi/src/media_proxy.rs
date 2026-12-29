@@ -86,11 +86,11 @@ const MAX_TIMEOUT_MS: u64 = 300_000;
 const PROXY_MEDIA_WRITE_TIMEOUT: Duration = Duration::from_secs(180);
 const LAZY_INDEX_WINDOW_BYTES: u64 = 4 * 1024 * 1024;
 const MAX_CACHED_CENC_KEYS: usize = 128;
-const MAX_METADATA_RANGE_CACHE_BYTES: usize = 4 * 1024 * 1024;
+pub(crate) const DEFAULT_METADATA_RANGE_CACHE_BYTES: usize = 4 * 1024 * 1024;
+pub(crate) const MAX_METADATA_RANGE_CACHE_BYTES: usize = 8 * 1024 * 1024;
 // Independent from request/header timeout: slow media origins have a separate 30-second chunk-idle budget.
 const STREAM_CHUNK_IDLE_TIMEOUT_MS: u64 = 30_000;
 
-#[derive(Default)]
 struct RangeCache {
     entries: HashMap<(u64, u64), Vec<u8>>,
     order: VecDeque<(u64, u64)>,
@@ -99,9 +99,41 @@ struct RangeCache {
     partial_hits: u64,
     misses: u64,
     covered_bytes: u64,
+    limit_bytes: usize,
+}
+
+impl Default for RangeCache {
+    fn default() -> Self {
+        Self::with_limit(DEFAULT_METADATA_RANGE_CACHE_BYTES)
+    }
 }
 
 impl RangeCache {
+    fn with_limit(limit_bytes: usize) -> Self {
+        Self {
+            entries: HashMap::new(),
+            order: VecDeque::new(),
+            bytes: 0,
+            hits: 0,
+            partial_hits: 0,
+            misses: 0,
+            covered_bytes: 0,
+            limit_bytes: limit_bytes.min(MAX_METADATA_RANGE_CACHE_BYTES),
+        }
+    }
+
+    fn set_limit_bytes(&mut self, limit_bytes: usize) {
+        self.limit_bytes = limit_bytes.min(MAX_METADATA_RANGE_CACHE_BYTES);
+        while self.bytes > self.limit_bytes {
+            let Some(oldest) = self.order.pop_front() else {
+                break;
+            };
+            if let Some(old) = self.entries.remove(&oldest) {
+                self.bytes = self.bytes.saturating_sub(old.len());
+            }
+        }
+    }
+
     /// Copies all cached bytes that overlap the requested interval. Missing bytes
     /// are marked false so the caller can fetch only the uncovered gaps.
     fn get_overlapping(&mut self, start: u64, end: u64) -> (Vec<u8>, Vec<bool>) {
@@ -157,7 +189,11 @@ impl RangeCache {
         if start > end {
             return None;
         }
-        let cache_end = end.min(start.saturating_add(MAX_METADATA_RANGE_CACHE_BYTES as u64 - 1));
+        if self.limit_bytes == 0 {
+            self.misses = self.misses.saturating_add(1);
+            return None;
+        }
+        let cache_end = end.min(start.saturating_add(self.limit_bytes as u64 - 1));
         let cache_length = usize::try_from(cache_end - start + 1).unwrap_or_default();
 
         // Find covered intervals first. A middle-range cache miss returns without
@@ -322,7 +358,7 @@ impl RangeCache {
         if start > end
             || expected != value.len() as u64
             || value.len() > RANGE_CHUNK_BYTES
-            || value.len() > MAX_METADATA_RANGE_CACHE_BYTES
+            || value.len() > self.limit_bytes
         {
             return;
         }
@@ -331,7 +367,7 @@ impl RangeCache {
             self.bytes = self.bytes.saturating_sub(old.len());
             self.order.retain(|candidate| *candidate != key);
         }
-        while self.bytes.saturating_add(value.len()) > MAX_METADATA_RANGE_CACHE_BYTES {
+        while self.bytes.saturating_add(value.len()) > self.limit_bytes {
             let Some(oldest) = self.order.pop_front() else {
                 break;
             };
@@ -409,6 +445,7 @@ pub(crate) struct MediaProxyManager {
     session: Mutex<Option<ProxySession>>,
     registry: Arc<Mutex<StreamRegistry>>,
     cenc_keys: Mutex<VecDeque<CencKeyEntry>>,
+    range_cache_limit_bytes: Mutex<Option<usize>>,
 }
 
 struct CencKeyEntry {
@@ -573,6 +610,32 @@ impl MediaProxyManager {
         MAX_ACTIVE_PROXY_STREAMS
     }
 
+    fn current_range_cache_limit_bytes(&self) -> usize {
+        lock_unpoison(&self.range_cache_limit_bytes)
+            .unwrap_or(DEFAULT_METADATA_RANGE_CACHE_BYTES)
+            .min(MAX_METADATA_RANGE_CACHE_BYTES)
+    }
+
+    pub(crate) fn set_range_cache_limit_bytes(&self, limit_bytes: usize) -> Result<usize, &'static str> {
+        if limit_bytes > MAX_METADATA_RANGE_CACHE_BYTES {
+            return Err("max_bytes exceeds the Core native media Range-cache limit.");
+        }
+        let closed = lock_unpoison(&self.closed);
+        if *closed {
+            return Err("Core client is closed.");
+        }
+        *lock_unpoison(&self.range_cache_limit_bytes) = Some(limit_bytes);
+        let sources = {
+            let registry = lock_unpoison(&self.registry);
+            registry.streams.values().map(|entry| Arc::clone(&entry.source)).collect::<Vec<_>>()
+        };
+        drop(closed);
+        for source in &sources {
+            lock_unpoison(&source.range_cache).set_limit_bytes(limit_bytes);
+        }
+        Ok(sources.len())
+    }
+
     pub(crate) fn active_stream_count(&self) -> usize {
         lock_unpoison(&self.registry).streams.len()
     }
@@ -636,6 +699,7 @@ impl MediaProxyManager {
     }
 
     fn build_host_source(
+        &self,
         upstream_url: &str,
         transport: Arc<super::ClientTransport>,
         timeout_ms: Arc<AtomicU64>,
@@ -657,7 +721,7 @@ impl MediaProxyManager {
             cached: Mutex::new(None),
             diagnostics,
             streamed_bytes: Arc::new(AtomicU64::new(0)),
-            range_cache: Arc::new(Mutex::new(RangeCache::default())),
+            range_cache: Arc::new(Mutex::new(RangeCache::with_limit(self.current_range_cache_limit_bytes()))),
         })
     }
 
@@ -727,7 +791,7 @@ impl MediaProxyManager {
             .ok_or(MediaProxyError::Startup)?;
         let stream_id = format!("s{}", registry.next_id);
         let stream_cancel = CancellationToken::default();
-        let source = Self::build_host_source(
+        let source = self.build_host_source(
             upstream_url,
             transport,
             timeout_ms,
@@ -837,7 +901,7 @@ impl MediaProxyManager {
             }
         }
         let stream_cancel = CancellationToken::default();
-        let source = Self::build_host_source(
+        let source = self.build_host_source(
             upstream_url,
             transport,
             timeout_ms,
@@ -935,7 +999,7 @@ impl MediaProxyManager {
                 "source_length_bytes": diagnostic.source_length,
                 "cenc_key_registered": diagnostic.cenc_key_registered,
                 "cenc_index_ready": diagnostic.cenc_index_ready,
-                "range_cache_bytes": cache.bytes, "range_cache_hits": cache.hits
+                "range_cache_bytes": cache.bytes, "range_cache_hits": cache.hits, "range_cache_limit_bytes": cache.limit_bytes
             }));
         }
         Value::Array(rows)
@@ -981,7 +1045,7 @@ fn format_diagnostics(
         "last_range_end": diagnostic.last_range_end,
         "range_cache": { "hits": cache.hits, "partial_hits": cache.partial_hits, "misses": cache.misses,
             "covered_bytes": cache.covered_bytes, "cached_bytes": cache.bytes, "entry_count": cache.entries.len(),
-            "limit_bytes": MAX_METADATA_RANGE_CACHE_BYTES }
+            "limit_bytes": cache.limit_bytes }
     })
 }
 
