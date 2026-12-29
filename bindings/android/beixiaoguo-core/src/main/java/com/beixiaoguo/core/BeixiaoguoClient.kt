@@ -213,6 +213,9 @@ class BeixiaoguoClient internal constructor(
         call("StartMediaProxy", "url" to url, "include_path_token_url" to includePathTokenURL)
     fun stopMediaProxy(): String = call("StopMediaProxy")
     fun mediaProxyStatus(): String = call("GetMediaProxyStatus")
+    /** Set the bounded native per-stream Range cache. 0 clears/disabled; maximum is 8 MiB. */
+    fun setMediaProxyCacheLimitBytes(maxBytes: Long): String =
+        call("SetMediaProxyCacheLimit", "max_bytes" to maxBytes.coerceIn(0L, 8L * 1024L * 1024L))
     /** Registers a concurrent stream on the resident loopback proxy. Keep X-BXG-Capability native-only. */
     @JvmOverloads
     fun registerMediaProxyStream(url: String, includePathTokenURL: Boolean = false): String =

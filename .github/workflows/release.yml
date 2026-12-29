@@ -7,6 +7,7 @@ on:
     paths:
       - ".github/release-bootstrap-v1.0.0"
       - ".github/release-bootstrap-v1.0.1"
+      - ".github/release-bootstrap-v1.0.2"
   workflow_dispatch:
     inputs:
       release_tag:
@@ -164,6 +165,7 @@ jobs:
             case "$bootstrap_message" in
               "release: bootstrap v1.0.0 publication") release_tag="v1.0.0" ;;
               "release: bootstrap v1.0.1 publication") release_tag="v1.0.1" ;;
+              "release: bootstrap v1.0.2 publication") release_tag="v1.0.2" ;;
               *)
                 echo "Unexpected main-branch release bootstrap commit: $bootstrap_message" >&2
                 exit 1
