@@ -1653,14 +1653,49 @@ impl V103CatalogProtocol {
                 continue;
             }
             let lynx_value = match raw_lynx {
-                Value::String(encoded) => serde_json::from_str::<Value>(encoded)
-                    .map_err(|_| protocol("catalog.hot_search.lynx_decode"))?,
-                Value::Array(_) => raw_lynx.clone(),
+                Value::String(encoded) => {
+                    let encoded = encoded.trim();
+                    if encoded.is_empty() {
+                        continue;
+                    }
+                    serde_json::from_str::<Value>(encoded)
+                        .map_err(|_| protocol("catalog.hot_search.lynx_decode"))?
+                }
+                Value::Array(_) | Value::Object(_) => raw_lynx.clone(),
+                Value::Null => continue,
                 _ => return Err(protocol("catalog.hot_search.lynx_type")),
             };
-            let cells = lynx_value
-                .as_array()
-                .ok_or_else(|| protocol("catalog.hot_search.lynx_cells"))?;
+            // Search's Lynx payload is a mixed component stream: some entries are
+            // banners/history/activity objects, while hot-search cells are arrays.
+            // Accept both the normal array and a single-cell object, and unwrap
+            // common container aliases without discarding the later hot board.
+            let cells: &[Value] = match &lynx_value {
+                Value::Null => continue,
+                Value::Array(items) => items.as_slice(),
+                Value::Object(object) => {
+                    let looks_like_cell = |value: &Value| {
+                        value.as_object().is_some_and(|cell| {
+                            cell.contains_key("video_data") || cell.contains_key("cell_data")
+                        })
+                    };
+                    if object.contains_key("video_data") || object.contains_key("cell_data") {
+                        std::slice::from_ref(&lynx_value)
+                    } else if let Some(items) = ["cells", "list", "data", "items"]
+                        .into_iter()
+                        .find_map(|key| {
+                            object.get(key).and_then(Value::as_array).filter(|rows| {
+                                rows.iter().any(&looks_like_cell)
+                            })
+                        })
+                    {
+                        items.as_slice()
+                    } else {
+                        // Not a hot-search cell (for example, a search banner).
+                        continue;
+                    }
+                }
+                _ => return Err(protocol("catalog.hot_search.lynx_cells")),
+            };
             if cells.len() > HOT_CELL_LIMIT {
                 return Err(protocol("catalog.hot_search.cell_limit"));
             }
@@ -3156,7 +3191,7 @@ fn parse_hot_items(rows: &[Value]) -> Result<Vec<CatalogHotItem>, CoreError> {
         let row = row
             .as_object()
             .ok_or_else(|| protocol("catalog.hot_search.row"))?;
-        let series_id = wire_string(row.get("series_id"))?;
+        let series_id = preferred_wire_string(row.get("series_id_str"), row.get("series_id"))?;
         if series_id.is_empty() || series_id == "0" {
             continue;
         }

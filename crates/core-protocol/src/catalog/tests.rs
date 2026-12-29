@@ -433,6 +433,72 @@ mod tests {
     }
 
     #[test]
+    fn hot_search_skips_unrelated_lynx_object_and_keeps_later_board() {
+        let payload = json!({
+            "code": "0",
+            "data": [
+                {
+                    "lynx_data": r#"{"card_type":"search_banner","enable":true}"#
+                },
+                {
+                    "lynx_data": r#"[{"cell_name":"boards","cell_data":[{"cell_name":"Synthetic Hot Board","video_data":[{"series_id":123,"series_id_str":"7654321098765432109","title":"Synthetic Hot Work"}]}]}]"#
+                }
+            ]
+        });
+        let body = serde_json::to_vec(&payload).expect("serialize test payload");
+        let result = V103CatalogProtocol::default()
+            .parse_hot_search_response(200, &body)
+            .expect("unrelated Lynx object should not abort the page");
+        assert_eq!(result.boards.len(), 1);
+        assert_eq!(result.boards[0].items.len(), 1);
+        assert_eq!(result.boards[0].items[0].series_id, "7654321098765432109");
+    }
+
+    #[test]
+    fn hot_search_accepts_single_cell_object_and_nested_cell_arrays() {
+        let payload = json!({
+            "code": "0",
+            "data": [
+                {
+                    "lynx_data": r#"{"cell_name":"direct","cell_data":[{"cell_name":"Direct Board","video_data":[{"series_id_str":"7100000000001001","title":"Direct Work"}]}]}"#
+                },
+                {
+                    "lynx_data": r#"{"cells":[{"cell_name":"nested","cell_data":[{"cell_name":"Nested Board","video_data":[{"series_id_str":"7100000000001002","title":"Nested Work"}]}]}]}"#
+                }
+            ]
+        });
+        let body = serde_json::to_vec(&payload).expect("serialize test payload");
+        let result = V103CatalogProtocol::default()
+            .parse_hot_search_response(200, &body)
+            .expect("single/nested cell shape should parse");
+        assert_eq!(result.boards.len(), 2);
+        assert_eq!(result.boards[0].items[0].series_id, "7100000000001001");
+        assert_eq!(result.boards[1].items[0].series_id, "7100000000001002");
+    }
+
+    #[test]
+    fn hot_search_skips_empty_and_null_lynx_payloads() {
+        let payload = json!({
+            "code": "0",
+            "data": [
+                {"lynx_data": ""},
+                {"lynx_data": "   "},
+                {"lynx_data": "null"},
+                {"lynx_data": null},
+                {
+                    "lynx_data": r#"[{"cell_name":"boards","cell_data":[{"cell_name":"Synthetic Board","video_data":[{"series_id_str":"7100000000001003","title":"Synthetic Work"}]}]}]"#
+                }
+            ]
+        });
+        let body = serde_json::to_vec(&payload).expect("serialize test payload");
+        let result = V103CatalogProtocol::default()
+            .parse_hot_search_response(200, &body)
+            .expect("empty/null Lynx components should be skipped");
+        assert_eq!(result.boards.len(), 1);
+        assert_eq!(result.boards[0].items[0].series_id, "7100000000001003");
+    }
+
+    #[test]
     fn search_request_validation_rejects_invalid_cursor_page_and_filter()
     -> Result<(), Box<dyn std::error::Error>> {
         let protocol = V103CatalogProtocol::default();
