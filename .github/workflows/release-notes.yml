@@ -25,7 +25,10 @@ jobs:
           while IFS= read -r note; do
             [[ "$note" == .github/release-notes/*.md ]] || continue
             tag="$(basename "$note" .md)"
-            gh release view "$tag" >/dev/null
+            if ! gh release view "$tag" >/dev/null 2>&1; then
+              echo "Release $tag is not published yet; the release workflow will publish the committed notes."
+              continue
+            fi
             gh release edit "$tag" --notes-file "$note"
             echo "Updated release notes for $tag"
           done

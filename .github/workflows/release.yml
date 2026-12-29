@@ -6,6 +6,7 @@ on:
     tags: ['v*']
     paths:
       - ".github/release-bootstrap-v1.0.0"
+      - ".github/release-bootstrap-v1.0.1"
   workflow_dispatch:
     inputs:
       release_tag:
@@ -118,7 +119,8 @@ jobs:
           startsWith(github.ref, 'refs/tags/v') ||
           (
             github.ref == 'refs/heads/main' &&
-            github.event.head_commit.message == 'release: bootstrap v1.0.0 publication'
+            github.event.head_commit.message == 'release: bootstrap v1.0.0 publication' ||
+            github.event.head_commit.message == 'release: bootstrap v1.0.1 publication'
           )
         )
       }}
@@ -158,16 +160,31 @@ jobs:
           set -euo pipefail
           release_tag="$GITHUB_REF_NAME"
           if [[ "$GITHUB_REF" == "refs/heads/main" ]]; then
-            release_tag="v1.0.0"
+            bootstrap_message="$(git log -1 --format=%s "$GITHUB_SHA")"
+            case "$bootstrap_message" in
+              "release: bootstrap v1.0.0 publication") release_tag="v1.0.0" ;;
+              "release: bootstrap v1.0.1 publication") release_tag="v1.0.1" ;;
+              *)
+                echo "Unexpected main-branch release bootstrap commit: $bootstrap_message" >&2
+                exit 1
+                ;;
+            esac
             if gh release view "$release_tag" >/dev/null 2>&1; then
               echo "Release $release_tag already exists; refusing to overwrite it." >&2
               exit 1
             fi
             tag_args=(--target "$GITHUB_SHA")
           else
+            release_tag="$GITHUB_REF_NAME"
             tag_args=(--verify-tag)
           fi
-          gh release create "$release_tag" "${tag_args[@]}" --title "$release_tag" --generate-notes \
+          notes_file=".github/release-notes/$release_tag.md"
+          if [[ -f "$notes_file" ]]; then
+            notes_args=(--notes-file "$notes_file")
+          else
+            notes_args=(--generate-notes)
+          fi
+          gh release create "$release_tag" "${tag_args[@]}" --title "$release_tag" "${notes_args[@]}" \
             release-output/beixiaoguo-core-android.aar \
             release-output/BeixiaoguoCore.xcframework.zip \
             release-output/beixiaoguo_core.h \
