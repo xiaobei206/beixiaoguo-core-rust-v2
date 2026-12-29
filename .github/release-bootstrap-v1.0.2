@@ -2,3 +2,4 @@ Trigger Core v1.0.2 release from this exact source commit.
 Includes bounded native Core media Range-cache controls in ABI v2 while preserving the fixed ABI version.
 The release workflow must build assets from this commit only.
 Publication retry after correcting the Release job gate; verify, build Android AAR and iOS XCFramework, then publish checksummed assets from this exact commit.
+Retry iOS XCFramework build on macos-15-intel to work around hosted macOS arm64 runner capacity delays.
