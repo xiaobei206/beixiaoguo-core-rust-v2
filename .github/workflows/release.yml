@@ -120,8 +120,11 @@ jobs:
           startsWith(github.ref, 'refs/tags/v') ||
           (
             github.ref == 'refs/heads/main' &&
-            github.event.head_commit.message == 'release: bootstrap v1.0.0 publication' ||
-            github.event.head_commit.message == 'release: bootstrap v1.0.1 publication'
+            (
+              github.event.head_commit.message == 'release: bootstrap v1.0.0 publication' ||
+              github.event.head_commit.message == 'release: bootstrap v1.0.1 publication' ||
+              github.event.head_commit.message == 'release: bootstrap v1.0.2 publication'
+            )
           )
         )
       }}
