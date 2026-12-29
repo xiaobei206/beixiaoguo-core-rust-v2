@@ -3,3 +3,4 @@ Includes bounded native Core media Range-cache controls in ABI v2 while preservi
 The release workflow must build assets from this commit only.
 Publication retry after correcting the Release job gate; verify, build Android AAR and iOS XCFramework, then publish checksummed assets from this exact commit.
 Retry iOS XCFramework build on macos-15-intel to work around hosted macOS arm64 runner capacity delays.
+Publish the verified Android AAR and shared ABI assets first; append the iOS XCFramework and refresh SHA256SUMS.txt when the macOS runner completes.
