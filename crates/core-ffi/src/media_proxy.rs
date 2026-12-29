@@ -616,7 +616,10 @@ impl MediaProxyManager {
             .min(MAX_METADATA_RANGE_CACHE_BYTES)
     }
 
-    pub(crate) fn set_range_cache_limit_bytes(&self, limit_bytes: usize) -> Result<usize, &'static str> {
+    pub(crate) fn set_range_cache_limit_bytes(
+        &self,
+        limit_bytes: usize,
+    ) -> Result<usize, &'static str> {
         if limit_bytes > MAX_METADATA_RANGE_CACHE_BYTES {
             return Err("max_bytes exceeds the Core native media Range-cache limit.");
         }
@@ -627,7 +630,11 @@ impl MediaProxyManager {
         *lock_unpoison(&self.range_cache_limit_bytes) = Some(limit_bytes);
         let sources = {
             let registry = lock_unpoison(&self.registry);
-            registry.streams.values().map(|entry| Arc::clone(&entry.source)).collect::<Vec<_>>()
+            registry
+                .streams
+                .values()
+                .map(|entry| Arc::clone(&entry.source))
+                .collect::<Vec<_>>()
         };
         drop(closed);
         for source in &sources {
@@ -721,7 +728,9 @@ impl MediaProxyManager {
             cached: Mutex::new(None),
             diagnostics,
             streamed_bytes: Arc::new(AtomicU64::new(0)),
-            range_cache: Arc::new(Mutex::new(RangeCache::with_limit(self.current_range_cache_limit_bytes()))),
+            range_cache: Arc::new(Mutex::new(RangeCache::with_limit(
+                self.current_range_cache_limit_bytes(),
+            ))),
         })
     }
 
