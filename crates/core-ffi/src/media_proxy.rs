@@ -1304,7 +1304,7 @@ impl MediaProxyManager {
                 "source_length_bytes": diagnostic.source_length,
                 "cenc_key_registered": diagnostic.cenc_key_registered,
                 "cenc_index_ready": diagnostic.cenc_index_ready,
-                "range_cache_bytes": cache.bytes, "range_cache_hits": cache.hits, "range_cache_limit_bytes": cache.limit_bytes
+                "range_cache_bytes": cache.bytes, "range_cache_hits": cache.hits, "range_cache_misses": cache.misses, "range_cache_limit_bytes": cache.limit_bytes
             }));
         }
         Value::Array(rows)

@@ -94,6 +94,8 @@ const PUBLIC_OPERATIONS: &[&str] = &[
     "StartMediaProxy",
     "StopMediaProxy",
     "GetMediaProxyStatus",
+    "SetMediaProxyCacheLimit",
+    "SetMediaProxyStreamLimit",
     "RegisterMediaProxyStream",
     "UnregisterMediaProxyStream",
     "ValidateUpdateManifest",
