@@ -3339,7 +3339,9 @@ fn valid_upstream_https_url(url: &str) -> bool {
 mod tests {
     use super::{
         CachedMediaMetadata, MediaProxyError, MediaProxyManager, MultiStreamMediaSource,
+        DEFAULT_METADATA_RANGE_CACHE_BYTES, GlobalRangeCacheBudget, RANGE_CHUNK_BYTES,
         RangeCache, is_mp4_media, lock_unpoison, looks_like_iso_bmff_prefix,
+        trim_global_range_cache,
         normalize_metadata_content_type, parse_content_range, single_reqwest_header,
         valid_upstream_https_url,
     };
@@ -3472,7 +3474,7 @@ mod tests {
         for index in 0..32 {
             let url = format!("https://media.example.invalid/stream-limit-{index}.mp4");
             ids.push(manager.register_stream(&url, Arc::clone(&transport), Arc::clone(&timeout_ms))
-                .map_err(std::io::Error::other)?.stream_id);
+                .map_err(|_| std::io::Error::other("stream registration failed"))?.stream_id);
         }
         assert_eq!(manager.active_stream_count(), 32);
         let tokens = {
@@ -3503,7 +3505,7 @@ mod tests {
         for index in 0..4 {
             let url = format!("https://media.example.invalid/global-cache-{index}.mp4");
             ids.push(manager.register_stream(&url, Arc::clone(&transport), Arc::clone(&timeout_ms))
-                .map_err(std::io::Error::other)?.stream_id);
+                .map_err(|_| std::io::Error::other("stream registration failed"))?.stream_id);
         }
         for (stream_index, id) in ids.iter().enumerate() {
             let source = {
@@ -3924,8 +3926,9 @@ mod range_cache_tests {
 #[allow(clippy::unwrap_used)]
 mod native_stream_integration_tests {
     use super::{
-        ByteRange, HostMediaSource, MAX_TIMEOUT_MS, MediaSource, ProxyDiagnosticState,
-        RANGE_CHUNK_BYTES, RangeCache, RpcServer, RpcServerOptions,
+        ByteRange, DEFAULT_METADATA_RANGE_CACHE_BYTES, GlobalRangeCacheBudget,
+        HostMediaSource, MAX_TIMEOUT_MS, MediaSource, ProxyDiagnosticState, RANGE_CHUNK_BYTES,
+        RangeCache, RpcError, RpcServer, RpcServerOptions, lock_unpoison, trim_global_range_cache,
     };
     use core_media::{AES_BLOCK_BYTES, CencCipher};
     use core_runtime::native_http::NativeHttpConfig;
@@ -3935,7 +3938,7 @@ mod native_stream_integration_tests {
     use std::io::{self, BufRead, BufReader, Read, Write};
     use std::net::{SocketAddr, TcpListener, TcpStream};
     use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-    use std::sync::{Arc, Mutex};
+    use std::sync::{Arc, Mutex, Weak};
     use std::thread;
     use std::time::{Duration, Instant};
 
