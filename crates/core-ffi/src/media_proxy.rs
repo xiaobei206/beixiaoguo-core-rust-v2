@@ -7,8 +7,8 @@ use std::collections::{HashMap, VecDeque};
 use std::io::{self, Read, Seek, SeekFrom};
 use std::net::{IpAddr, Ipv6Addr, SocketAddr};
 use std::pin::Pin;
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, Weak};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
@@ -80,19 +80,50 @@ const MIN_METADATA_FETCH_BYTES: u64 = 32 * 1024;
 const PROXY_IO_CHUNK_BYTES: usize = 256 * 1024;
 const PROXY_WORKER_COUNT: usize = 16;
 const PROXY_MAX_CONCURRENT_OPERATIONS: usize = 64;
-const MAX_ACTIVE_PROXY_STREAMS: usize = 16;
+pub(crate) const MIN_ACTIVE_PROXY_STREAMS: usize = 4;
+pub(crate) const DEFAULT_MAX_ACTIVE_PROXY_STREAMS: usize = 16;
+pub(crate) const MAX_ACTIVE_PROXY_STREAMS_LIMIT: usize = 64;
 const MAX_HEAD_BODY_BYTES: usize = 4096;
 const MAX_TIMEOUT_MS: u64 = 300_000;
 const PROXY_MEDIA_WRITE_TIMEOUT: Duration = Duration::from_secs(180);
 const LAZY_INDEX_WINDOW_BYTES: u64 = 4 * 1024 * 1024;
 const MAX_CACHED_CENC_KEYS: usize = 128;
 pub(crate) const DEFAULT_METADATA_RANGE_CACHE_BYTES: usize = 4 * 1024 * 1024;
-pub(crate) const MAX_METADATA_RANGE_CACHE_BYTES: usize = 8 * 1024 * 1024;
+pub(crate) const MAX_METADATA_RANGE_CACHE_BYTES: usize = 64 * 1024 * 1024;
+pub(crate) const DEFAULT_TOTAL_RANGE_CACHE_BYTES: usize = 256 * 1024 * 1024;
+pub(crate) const MAX_TOTAL_RANGE_CACHE_BYTES: usize = 512 * 1024 * 1024;
+#[cfg(test)]
+const MAX_LEGACY_PREFIX_COPY_BYTES: usize = 4 * 1024 * 1024;
 // Independent from request/header timeout: slow media origins have a separate 30-second chunk-idle budget.
 const STREAM_CHUNK_IDLE_TIMEOUT_MS: u64 = 30_000;
 
+struct GlobalRangeCacheBudget {
+    total_bytes: AtomicUsize,
+    limit_bytes: AtomicUsize,
+    eviction_lock: Mutex<()>,
+}
+impl Default for GlobalRangeCacheBudget {
+    fn default() -> Self {
+        Self {
+            total_bytes: AtomicUsize::new(0),
+            limit_bytes: AtomicUsize::new(DEFAULT_TOTAL_RANGE_CACHE_BYTES),
+            eviction_lock: Mutex::new(()),
+        }
+    }
+}
+fn saturating_sub_atomic(target: &AtomicUsize, amount: usize) {
+    if amount == 0 { return; }
+    let mut current = target.load(Ordering::Acquire);
+    loop {
+        let next = current.saturating_sub(amount);
+        match target.compare_exchange_weak(current, next, Ordering::AcqRel, Ordering::Acquire) {
+            Ok(_) => break,
+            Err(actual) => current = actual,
+        }
+    }
+}
 struct RangeCache {
-    entries: HashMap<(u64, u64), Vec<u8>>,
+    entries: HashMap<(u64, u64), Bytes>,
     order: VecDeque<(u64, u64)>,
     bytes: usize,
     hits: u64,
@@ -100,6 +131,7 @@ struct RangeCache {
     misses: u64,
     covered_bytes: u64,
     limit_bytes: usize,
+    global: Arc<GlobalRangeCacheBudget>,
 }
 
 impl Default for RangeCache {
@@ -110,6 +142,9 @@ impl Default for RangeCache {
 
 impl RangeCache {
     fn with_limit(limit_bytes: usize) -> Self {
+        Self::with_limit_and_global(limit_bytes, Arc::new(GlobalRangeCacheBudget::default()))
+    }
+    fn with_limit_and_global(limit_bytes: usize, global: Arc<GlobalRangeCacheBudget>) -> Self {
         Self {
             entries: HashMap::new(),
             order: VecDeque::new(),
@@ -119,19 +154,37 @@ impl RangeCache {
             misses: 0,
             covered_bytes: 0,
             limit_bytes: limit_bytes.min(MAX_METADATA_RANGE_CACHE_BYTES),
+            global,
         }
     }
 
     fn set_limit_bytes(&mut self, limit_bytes: usize) {
         self.limit_bytes = limit_bytes.min(MAX_METADATA_RANGE_CACHE_BYTES);
         while self.bytes > self.limit_bytes {
-            let Some(oldest) = self.order.pop_front() else {
-                break;
-            };
+            let Some(oldest) = self.order.pop_front() else { break; };
             if let Some(old) = self.entries.remove(&oldest) {
-                self.bytes = self.bytes.saturating_sub(old.len());
+                let len = old.len();
+                self.bytes = self.bytes.saturating_sub(len);
+                saturating_sub_atomic(&self.global.total_bytes, len);
             }
         }
+    }
+    fn body_caching_enabled(&self) -> bool {
+        self.limit_bytes > DEFAULT_METADATA_RANGE_CACHE_BYTES
+            && self.global.limit_bytes.load(Ordering::Acquire) > 0
+    }
+    fn evict_bytes(&mut self, target_release: usize) -> usize {
+        let mut released = 0usize;
+        while released < target_release {
+            let Some(oldest) = self.order.pop_front() else { break; };
+            if let Some(old) = self.entries.remove(&oldest) {
+                let len = old.len();
+                self.bytes = self.bytes.saturating_sub(len);
+                saturating_sub_atomic(&self.global.total_bytes, len);
+                released = released.saturating_add(len);
+            }
+        }
+        released
     }
 
     /// Copies all cached bytes that overlap the requested interval. Missing bytes
@@ -185,6 +238,7 @@ impl RangeCache {
         (output, covered)
     }
 
+    #[cfg(test)]
     fn get_contiguous_prefix(&mut self, start: u64, end: u64) -> Option<Vec<u8>> {
         if start > end {
             return None;
@@ -193,7 +247,8 @@ impl RangeCache {
             self.misses = self.misses.saturating_add(1);
             return None;
         }
-        let cache_end = end.min(start.saturating_add(self.limit_bytes as u64 - 1));
+        let copy_cap = self.limit_bytes.min(MAX_LEGACY_PREFIX_COPY_BYTES);
+        let cache_end = end.min(start.saturating_add(copy_cap as u64 - 1));
         let cache_length = usize::try_from(cache_end - start + 1).unwrap_or_default();
 
         // Find covered intervals first. A middle-range cache miss returns without
@@ -343,6 +398,53 @@ impl RangeCache {
         prefix_len
     }
 
+    /// Return cached contiguous media bytes as zero-copy slices no larger than a cache block.
+    fn get_contiguous_prefix_chunks(&mut self, start: u64, end: u64) -> (VecDeque<Bytes>, u64) {
+        if start > end || self.limit_bytes == 0 || self.entries.is_empty() {
+            self.misses = self.misses.saturating_add(1);
+            return (VecDeque::new(), 0);
+        }
+        let requested_len = end.saturating_sub(start).saturating_add(1);
+        let mut cursor = start;
+        let mut covered = 0u64;
+        let mut chunks = VecDeque::new();
+        let mut touched = Vec::new();
+        while cursor <= end {
+            let mut best: Option<(u64, u64)> = None;
+            for &(entry_start, entry_end) in self.entries.keys() {
+                if entry_start <= cursor && entry_end >= cursor {
+                    let clipped_end = entry_end.min(end);
+                    if best.is_none_or(|(_, prev_end)| clipped_end > prev_end.min(end)) {
+                        best = Some((entry_start, entry_end));
+                    }
+                }
+            }
+            let Some(key) = best else { break; };
+            let Some(entry) = self.entries.get(&key) else { break; };
+            let clipped_end = key.1.min(end);
+            let Ok(slice_start) = usize::try_from(cursor.saturating_sub(key.0)) else { break; };
+            let Ok(slice_len) = usize::try_from(clipped_end.saturating_sub(cursor).saturating_add(1)) else { break; };
+            let Some(slice_end) = slice_start.checked_add(slice_len) else { break; };
+            if slice_len == 0 || slice_end > entry.len() { break; }
+            chunks.push_back(entry.slice(slice_start..slice_end));
+            touched.push(key);
+            covered = covered.saturating_add(slice_len as u64);
+            if clipped_end == end { break; }
+            cursor = clipped_end.saturating_add(1);
+        }
+        for key in touched {
+            self.order.retain(|candidate| *candidate != key);
+            self.order.push_back(key);
+        }
+        if covered == 0 { self.misses = self.misses.saturating_add(1); }
+        else {
+            self.covered_bytes = self.covered_bytes.saturating_add(covered);
+            if covered == requested_len { self.hits = self.hits.saturating_add(1); }
+            else { self.partial_hits = self.partial_hits.saturating_add(1); }
+        }
+        (chunks, covered)
+    }
+
     fn has_prefix_bytes(&self, min_len: usize) -> bool {
         min_len == 0 || self.contiguous_prefix_len(0, min_len) >= min_len
     }
@@ -354,30 +456,77 @@ impl RangeCache {
     }
 
     fn insert(&mut self, start: u64, end: u64, value: Vec<u8>) {
+        self.insert_bytes(start, end, Bytes::from(value));
+    }
+    fn insert_bytes(&mut self, start: u64, end: u64, value: Bytes) {
         let expected = end.saturating_sub(start).saturating_add(1);
-        if start > end
-            || expected != value.len() as u64
-            || value.len() > RANGE_CHUNK_BYTES
-            || value.len() > self.limit_bytes
-        {
+        if start > end || expected != value.len() as u64 || value.is_empty()
+            || value.len() > RANGE_CHUNK_BYTES || value.len() > self.limit_bytes || self.limit_bytes == 0 {
             return;
         }
         let key = (start, end);
         if let Some(old) = self.entries.remove(&key) {
-            self.bytes = self.bytes.saturating_sub(old.len());
+            let len = old.len();
+            self.bytes = self.bytes.saturating_sub(len);
+            saturating_sub_atomic(&self.global.total_bytes, len);
             self.order.retain(|candidate| *candidate != key);
         }
         while self.bytes.saturating_add(value.len()) > self.limit_bytes {
-            let Some(oldest) = self.order.pop_front() else {
-                break;
-            };
+            let Some(oldest) = self.order.pop_front() else { break; };
             if let Some(old) = self.entries.remove(&oldest) {
-                self.bytes = self.bytes.saturating_sub(old.len());
+                let len = old.len();
+                self.bytes = self.bytes.saturating_sub(len);
+                saturating_sub_atomic(&self.global.total_bytes, len);
             }
         }
-        self.bytes = self.bytes.saturating_add(value.len());
+        let len = value.len();
+        self.bytes = self.bytes.saturating_add(len);
+        self.global.total_bytes.fetch_add(len, Ordering::AcqRel);
         self.entries.insert(key, value);
         self.order.push_back(key);
+    }
+}
+
+impl Drop for RangeCache {
+    fn drop(&mut self) {
+        if self.bytes > 0 {
+            saturating_sub_atomic(&self.global.total_bytes, self.bytes);
+            self.bytes = 0;
+        }
+    }
+}
+/// Trim cross-stream cache entries by registry LRU order; release the registry lock
+/// before acquiring any per-stream cache lock to avoid lock inversion.
+fn trim_global_range_cache(
+    registry_weak: &Weak<Mutex<StreamRegistry>>,
+    global: &Arc<GlobalRangeCacheBudget>,
+    preferred_keep: Option<&HostMediaSource>,
+) {
+    let _guard = lock_unpoison(&global.eviction_lock);
+    let limit = global.limit_bytes.load(Ordering::Acquire);
+    if global.total_bytes.load(Ordering::Acquire) <= limit { return; }
+    let Some(registry) = registry_weak.upgrade() else {
+        if let Some(keep) = preferred_keep {
+            let used = global.total_bytes.load(Ordering::Acquire);
+            if used > limit { lock_unpoison(&keep.range_cache).evict_bytes(used.saturating_sub(limit)); }
+        }
+        return;
+    };
+    let sources = {
+        let registry = lock_unpoison(&registry);
+        registry.lru_order.iter()
+            .filter_map(|id| registry.streams.get(id).map(|entry| Arc::clone(&entry.source)))
+            .collect::<Vec<_>>()
+    };
+    for source in &sources {
+        let used = global.total_bytes.load(Ordering::Acquire);
+        if used <= limit { return; }
+        if preferred_keep.is_some_and(|keep| Arc::as_ptr(source) == keep as *const HostMediaSource) { continue; }
+        lock_unpoison(&source.range_cache).evict_bytes(used.saturating_sub(limit));
+    }
+    if let Some(keep) = preferred_keep {
+        let used = global.total_bytes.load(Ordering::Acquire);
+        if used > limit { lock_unpoison(&keep.range_cache).evict_bytes(used.saturating_sub(limit)); }
     }
 }
 
@@ -437,7 +586,6 @@ pub(crate) struct MediaProxyInfo {
     pub(crate) capability: String,
 }
 
-#[derive(Default)]
 pub(crate) struct MediaProxyManager {
     // Lifecycle admission gate. Start/register/key registration keep it held until
     // their mutations are complete; close marks it permanently closed.
@@ -446,6 +594,21 @@ pub(crate) struct MediaProxyManager {
     registry: Arc<Mutex<StreamRegistry>>,
     cenc_keys: Mutex<VecDeque<CencKeyEntry>>,
     range_cache_limit_bytes: Mutex<Option<usize>>,
+    range_cache_global: Arc<GlobalRangeCacheBudget>,
+    max_active_streams: AtomicUsize,
+}
+impl Default for MediaProxyManager {
+    fn default() -> Self {
+        Self {
+            closed: Mutex::new(false),
+            session: Mutex::new(None),
+            registry: Arc::new(Mutex::new(StreamRegistry::default())),
+            cenc_keys: Mutex::new(VecDeque::new()),
+            range_cache_limit_bytes: Mutex::new(None),
+            range_cache_global: Arc::new(GlobalRangeCacheBudget::default()),
+            max_active_streams: AtomicUsize::new(DEFAULT_MAX_ACTIVE_PROXY_STREAMS),
+        }
+    }
 }
 
 struct CencKeyEntry {
@@ -607,7 +770,38 @@ impl MediaProxyManager {
     }
 
     pub(crate) fn max_active_streams(&self) -> usize {
-        MAX_ACTIVE_PROXY_STREAMS
+        self.max_active_streams.load(Ordering::Acquire)
+    }
+    pub(crate) fn set_max_active_streams(&self, max_streams: usize) -> Result<usize, &'static str> {
+        if !(MIN_ACTIVE_PROXY_STREAMS..=MAX_ACTIVE_PROXY_STREAMS_LIMIT).contains(&max_streams) {
+            return Err("max_streams must be between 4 and 64.");
+        }
+        let closed = lock_unpoison(&self.closed);
+        if *closed { return Err("Core client is closed."); }
+        self.max_active_streams.store(max_streams, Ordering::Release);
+        let mut registry = lock_unpoison(&self.registry);
+        while registry.streams.len() > max_streams {
+            let Some(oldest_id) = registry.lru_order.pop_front() else { break; };
+            if let Some(evicted) = registry.streams.remove(&oldest_id) {
+                if registry.by_url.get(&evicted.upstream_url).is_some_and(|mapped| mapped == &oldest_id) {
+                    registry.by_url.remove(&evicted.upstream_url);
+                }
+                if registry.last_stream_id.as_deref() == Some(oldest_id.as_str()) {
+                    registry.last_stream_id = registry.lru_order.back().cloned();
+                }
+                evicted.cancel.cancel();
+            }
+        }
+        Ok(registry.streams.len())
+    }
+    pub(crate) fn range_cache_per_stream_limit_bytes(&self) -> usize {
+        self.current_range_cache_limit_bytes()
+    }
+    pub(crate) fn range_cache_total_bytes(&self) -> usize {
+        self.range_cache_global.total_bytes.load(Ordering::Acquire)
+    }
+    pub(crate) fn range_cache_total_limit_bytes(&self) -> usize {
+        self.range_cache_global.limit_bytes.load(Ordering::Acquire)
     }
 
     fn current_range_cache_limit_bytes(&self) -> usize {
@@ -616,31 +810,33 @@ impl MediaProxyManager {
             .min(MAX_METADATA_RANGE_CACHE_BYTES)
     }
 
-    pub(crate) fn set_range_cache_limit_bytes(
+    pub(crate) fn set_range_cache_limit_bytes(&self, limit_bytes: usize) -> Result<usize, &'static str> {
+        self.set_range_cache_limits(limit_bytes, None).map(|(count, _)| count)
+    }
+    pub(crate) fn set_range_cache_limits(
         &self,
         limit_bytes: usize,
-    ) -> Result<usize, &'static str> {
+        total_limit_bytes: Option<usize>,
+    ) -> Result<(usize, usize), &'static str> {
         if limit_bytes > MAX_METADATA_RANGE_CACHE_BYTES {
             return Err("max_bytes exceeds the Core native media Range-cache limit.");
         }
-        let closed = lock_unpoison(&self.closed);
-        if *closed {
-            return Err("Core client is closed.");
+        if total_limit_bytes.is_some_and(|limit| limit > MAX_TOTAL_RANGE_CACHE_BYTES) {
+            return Err("max_total_bytes exceeds the Core native global media Range-cache limit.");
         }
+        let closed = lock_unpoison(&self.closed);
+        if *closed { return Err("Core client is closed."); }
         *lock_unpoison(&self.range_cache_limit_bytes) = Some(limit_bytes);
+        let total = total_limit_bytes.unwrap_or_else(|| self.range_cache_global.limit_bytes.load(Ordering::Acquire));
+        self.range_cache_global.limit_bytes.store(total, Ordering::Release);
         let sources = {
             let registry = lock_unpoison(&self.registry);
-            registry
-                .streams
-                .values()
-                .map(|entry| Arc::clone(&entry.source))
-                .collect::<Vec<_>>()
+            registry.streams.values().map(|entry| Arc::clone(&entry.source)).collect::<Vec<_>>()
         };
         drop(closed);
-        for source in &sources {
-            lock_unpoison(&source.range_cache).set_limit_bytes(limit_bytes);
-        }
-        Ok(sources.len())
+        for source in &sources { lock_unpoison(&source.range_cache).set_limit_bytes(limit_bytes); }
+        trim_global_range_cache(&Arc::downgrade(&self.registry), &self.range_cache_global, None);
+        Ok((sources.len(), total))
     }
 
     pub(crate) fn active_stream_count(&self) -> usize {
@@ -728,9 +924,11 @@ impl MediaProxyManager {
             cached: Mutex::new(None),
             diagnostics,
             streamed_bytes: Arc::new(AtomicU64::new(0)),
-            range_cache: Arc::new(Mutex::new(RangeCache::with_limit(
-                self.current_range_cache_limit_bytes(),
+            range_cache: Arc::new(Mutex::new(RangeCache::with_limit_and_global(
+                self.current_range_cache_limit_bytes(), Arc::clone(&self.range_cache_global),
             ))),
+            range_cache_global: Arc::clone(&self.range_cache_global),
+            registry_weak: Arc::downgrade(&self.registry),
         })
     }
 
@@ -779,7 +977,7 @@ impl MediaProxyManager {
             registry.by_url.remove(upstream_url);
             registry.lru_order.retain(|id| id != &existing_id);
         }
-        while registry.streams.len() >= MAX_ACTIVE_PROXY_STREAMS {
+        while registry.streams.len() >= self.max_active_streams.load(Ordering::Acquire) {
             let Some(oldest_id) = registry.lru_order.pop_front() else {
                 break;
             };
@@ -894,7 +1092,7 @@ impl MediaProxyManager {
             registry.by_url.remove(upstream_url);
             registry.lru_order.retain(|id| id != &existing_id);
         }
-        while registry.streams.len() >= MAX_ACTIVE_PROXY_STREAMS {
+        while registry.streams.len() >= self.max_active_streams.load(Ordering::Acquire) {
             let Some(oldest_id) = registry.lru_order.pop_front() else {
                 break;
             };
@@ -1139,6 +1337,8 @@ struct HostMediaSource {
     diagnostics: Arc<Mutex<ProxyDiagnosticState>>,
     streamed_bytes: Arc<AtomicU64>,
     range_cache: Arc<Mutex<RangeCache>>,
+    range_cache_global: Arc<GlobalRangeCacheBudget>,
+    registry_weak: Weak<Mutex<StreamRegistry>>,
 }
 
 fn looks_like_iso_bmff_prefix(bytes: &[u8]) -> bool {
@@ -1247,6 +1447,7 @@ impl HostMediaSource {
                     };
                     if let Some((resolved_url, length, content_type, end, body)) = resolved {
                         lock_unpoison(&self.range_cache).insert(0, end, body);
+                        trim_global_range_cache(&self.registry_weak, &self.range_cache_global, Some(self));
                         let result = CachedMediaMetadata {
                             resolved_url,
                             length,
@@ -1386,6 +1587,8 @@ impl HostMediaSource {
             length: metadata.length,
             position: range.start,
             range_cache: Arc::clone(&self.range_cache),
+            range_cache_global: Arc::clone(&self.range_cache_global),
+            registry_weak: self.registry_weak.clone(),
             diagnostics: Arc::clone(&self.diagnostics),
             cache_writes: true,
         };
@@ -1485,6 +1688,8 @@ impl HostMediaSource {
             length: metadata.length,
             position: 0,
             range_cache: Arc::clone(&self.range_cache),
+            range_cache_global: Arc::clone(&self.range_cache_global),
+            registry_weak: self.registry_weak.clone(),
             diagnostics: Arc::clone(&self.diagnostics),
             cache_writes: true,
         };
@@ -1877,9 +2082,11 @@ impl MediaSource for HostMediaSource {
                 diagnostic.last_range_end = Some(range.end_inclusive);
             }
 
-            let prefix = lock_unpoison(&source.range_cache)
-                .get_contiguous_prefix(range.start, range.end_inclusive);
-            let prefix_len = prefix.as_ref().map_or(0, |value| value.len() as u64);
+            let (prefix_chunks, prefix_len, body_cache_enabled) = {
+                let mut cache = lock_unpoison(&source.range_cache);
+                let (chunks, len) = cache.get_contiguous_prefix_chunks(range.start, range.end_inclusive);
+                (chunks, len, cache.body_caching_enabled())
+            };
             let tail_start = range
                 .start
                 .checked_add(prefix_len)
@@ -1931,7 +2138,7 @@ impl MediaSource for HostMediaSource {
             });
             let state = NativeMediaStreamState {
                 upstream,
-                prefix: prefix.map(Bytes::from),
+                prefix_chunks,
                 remaining: range.length(),
                 transform,
                 lazy_window,
@@ -1940,6 +2147,11 @@ impl MediaSource for HostMediaSource {
                 close_token: native.close_token(),
                 diagnostics: Arc::clone(&source.diagnostics),
                 streamed_bytes: Arc::clone(&source.streamed_bytes),
+                cache_source: Arc::clone(&source),
+                body_cache_enabled,
+                upstream_offset: tail_start,
+                cache_staging_start: tail_start,
+                cache_staging: Vec::new(),
                 chunk_idle_timeout: Duration::from_millis(STREAM_CHUNK_IDLE_TIMEOUT_MS),
                 done: false,
             };
@@ -1985,8 +2197,8 @@ impl MediaSource for HostMediaSource {
                                 }
                             }
                         }
-                        let from_cache = state.prefix.is_some();
-                        let next = if let Some(prefix) = state.prefix.take() {
+                        let from_cache = !state.prefix_chunks.is_empty();
+                        let next = if let Some(prefix) = state.prefix_chunks.pop_front() {
                             Some(Ok(prefix))
                         } else {
                             next_upstream_chunk(&mut state).await
@@ -2037,9 +2249,12 @@ impl MediaSource for HostMediaSource {
                         }
                         state.remaining -= bytes.len() as u64;
                         if !from_cache {
-                            state
-                                .streamed_bytes
-                                .fetch_add(bytes.len() as u64, Ordering::Relaxed);
+                            state.streamed_bytes.fetch_add(bytes.len() as u64, Ordering::Relaxed);
+                            if state.body_cache_enabled {
+                                let flush_tail = state.remaining == 0;
+                                stage_upstream_bytes_for_cache(&mut state, bytes.as_ref(), flush_tail);
+                            }
+                            state.upstream_offset = state.upstream_offset.saturating_add(bytes.len() as u64);
                         }
                         bytes = match transform_stream_chunk(&mut state, bytes).await {
                             Ok(transformed) => transformed,
@@ -2144,7 +2359,7 @@ struct LazyStreamWindow {
 
 struct NativeMediaStreamState {
     upstream: Option<UpstreamByteStream>,
-    prefix: Option<Bytes>,
+    prefix_chunks: VecDeque<Bytes>,
     remaining: u64,
     transform: Option<CencStreamTransform>,
     lazy_window: Option<LazyStreamWindow>,
@@ -2153,8 +2368,39 @@ struct NativeMediaStreamState {
     close_token: CancellationToken,
     diagnostics: Arc<Mutex<ProxyDiagnosticState>>,
     streamed_bytes: Arc<AtomicU64>,
+    cache_source: Arc<HostMediaSource>,
+    body_cache_enabled: bool,
+    upstream_offset: u64,
+    cache_staging_start: u64,
+    cache_staging: Vec<u8>,
     chunk_idle_timeout: Duration,
     done: bool,
+}
+
+fn stage_upstream_bytes_for_cache(state: &mut NativeMediaStreamState, chunk: &[u8], flush_tail: bool) {
+    if state.cache_staging.is_empty() { state.cache_staging_start = state.upstream_offset; }
+    state.cache_staging.extend_from_slice(chunk);
+    let mut inserted = false;
+    while state.cache_staging.len() >= RANGE_CHUNK_BYTES {
+        let rest = state.cache_staging.split_off(RANGE_CHUNK_BYTES);
+        let block = std::mem::replace(&mut state.cache_staging, rest);
+        let start = state.cache_staging_start;
+        let end = start.saturating_add(RANGE_CHUNK_BYTES as u64 - 1);
+        lock_unpoison(&state.cache_source.range_cache).insert(start, end, block);
+        state.cache_staging_start = end.saturating_add(1);
+        inserted = true;
+    }
+    if flush_tail && !state.cache_staging.is_empty() {
+        let tail = std::mem::take(&mut state.cache_staging);
+        let start = state.cache_staging_start;
+        let end = start.saturating_add(tail.len() as u64 - 1);
+        lock_unpoison(&state.cache_source.range_cache).insert(start, end, tail);
+        inserted = true;
+    }
+    if inserted {
+        trim_global_range_cache(&state.cache_source.registry_weak, &state.cache_source.range_cache_global,
+            Some(state.cache_source.as_ref()));
+    }
 }
 
 async fn transform_stream_chunk(
@@ -2696,6 +2942,8 @@ struct HostRangeReader {
     length: u64,
     position: u64,
     range_cache: Arc<Mutex<RangeCache>>,
+    range_cache_global: Arc<GlobalRangeCacheBudget>,
+    registry_weak: Weak<Mutex<StreamRegistry>>,
     diagnostics: Arc<Mutex<ProxyDiagnosticState>>,
     stream_cancel: CancellationToken,
     cache_writes: bool,
@@ -2763,6 +3011,7 @@ impl HostRangeReader {
             destination.copy_from_slice(slice);
             if self.cache_writes {
                 lock_unpoison(&self.range_cache).insert(gap_start, fetch_end, fetched);
+                trim_global_range_cache(&self.registry_weak, &self.range_cache_global, None);
             }
         }
         Ok(output)
@@ -3200,6 +3449,74 @@ mod tests {
             Some(first.stream_id.as_str())
         );
         drop(registry);
+        manager.close();
+        Ok(())
+    }
+
+    #[test]
+    fn stream_limit_enforces_bounds_and_evicts_excess_lru_streams() -> Result<(), Box<dyn std::error::Error>> {
+        use std::sync::Arc;
+        use std::sync::atomic::AtomicU64;
+        let manager = MediaProxyManager::default();
+        assert!(manager.set_max_active_streams(3).is_err());
+        assert!(manager.set_max_active_streams(65).is_err());
+        manager.set_max_active_streams(32).map_err(std::io::Error::other)?;
+        let timeout_ms = Arc::new(AtomicU64::new(15_000));
+        let transport = Arc::new(crate::host::CallbackRoundTripper::new_native(
+            Arc::clone(&timeout_ms), core_runtime::native_http::NativeHttpConfig::default())?);
+        let mut ids = Vec::new();
+        for index in 0..32 {
+            let url = format!("https://media.example.invalid/stream-limit-{index}.mp4");
+            ids.push(manager.register_stream(&url, Arc::clone(&transport), Arc::clone(&timeout_ms))
+                .map_err(std::io::Error::other)?.stream_id);
+        }
+        assert_eq!(manager.active_stream_count(), 32);
+        let tokens = {
+            let registry = lock_unpoison(&manager.registry);
+            ids.iter().map(|id| registry.streams.get(id).map(|e| e.cancel.clone()))
+                .collect::<Option<Vec<_>>>()
+                .ok_or_else(|| std::io::Error::other("stream missing"))?
+        };
+        assert_eq!(manager.set_max_active_streams(8).map_err(std::io::Error::other)?, 8);
+        assert_eq!(manager.active_stream_count(), 8);
+        assert!(tokens[..24].iter().all(|t| t.is_cancelled()));
+        assert!(tokens[24..].iter().all(|t| !t.is_cancelled()));
+        manager.close();
+        Ok(())
+    }
+
+    #[test]
+    fn global_range_cache_cap_evicts_lru_streams_without_exceeding_budget() -> Result<(), Box<dyn std::error::Error>> {
+        use std::sync::Arc;
+        use std::sync::atomic::AtomicU64;
+        const MIB: usize = 1024 * 1024;
+        let manager = MediaProxyManager::default();
+        manager.set_range_cache_limits(16 * MIB, Some(2 * MIB)).map_err(std::io::Error::other)?;
+        let timeout_ms = Arc::new(AtomicU64::new(15_000));
+        let transport = Arc::new(crate::host::CallbackRoundTripper::new_native(
+            Arc::clone(&timeout_ms), core_runtime::native_http::NativeHttpConfig::default())?);
+        let mut ids = Vec::new();
+        for index in 0..4 {
+            let url = format!("https://media.example.invalid/global-cache-{index}.mp4");
+            ids.push(manager.register_stream(&url, Arc::clone(&transport), Arc::clone(&timeout_ms))
+                .map_err(std::io::Error::other)?.stream_id);
+        }
+        for (stream_index, id) in ids.iter().enumerate() {
+            let source = {
+                let registry = lock_unpoison(&manager.registry);
+                registry.streams.get(id).map(|entry| Arc::clone(&entry.source))
+                    .ok_or_else(|| std::io::Error::other("stream missing"))?
+            };
+            for block_index in 0..3u64 {
+                let start=block_index*RANGE_CHUNK_BYTES as u64;
+                let end=start+RANGE_CHUNK_BYTES as u64-1;
+                lock_unpoison(&source.range_cache).insert(start,end,vec![stream_index as u8;RANGE_CHUNK_BYTES]);
+                trim_global_range_cache(&Arc::downgrade(&manager.registry),&manager.range_cache_global,Some(source.as_ref()));
+                assert!(manager.range_cache_total_bytes()<=2*MIB);
+            }
+        }
+        for id in &ids { let _=manager.unregister_stream(id); }
+        assert_eq!(manager.range_cache_total_bytes(),0);
         manager.close();
         Ok(())
     }
@@ -3963,6 +4280,7 @@ mod native_stream_integration_tests {
         );
         let runtime = Runtime::new(RuntimeLimits::default(), 8).unwrap();
         let lease = runtime.begin_operation().unwrap();
+        let range_cache_global = Arc::new(GlobalRangeCacheBudget::default());
         let source = Arc::new(HostMediaSource {
             transport,
             upstream_url: url,
@@ -3973,7 +4291,9 @@ mod native_stream_integration_tests {
             cached: Mutex::new(None),
             diagnostics: Arc::new(Mutex::new(ProxyDiagnosticState::default())),
             streamed_bytes: Arc::new(AtomicU64::new(0)),
-            range_cache: Arc::new(Mutex::new(RangeCache::default())),
+            range_cache: Arc::new(Mutex::new(RangeCache::with_limit_and_global(DEFAULT_METADATA_RANGE_CACHE_BYTES, Arc::clone(&range_cache_global)))),
+            range_cache_global,
+            registry_weak: Weak::new(),
         });
         (source, runtime, lease)
     }
@@ -4079,6 +4399,59 @@ mod native_stream_integration_tests {
 
         drop(lease);
         let _ = runtime.close(Duration::from_secs(1));
+    }
+
+    #[test]
+    fn expanded_range_cache_caches_streamed_body_for_zero_network_seek() {
+        let total_length=2*1024*1024+137;
+        let media=(0..total_length).map(|offset|(offset%251) as u8).collect::<Vec<_>>();
+        let expected=media.clone();
+        let listener=TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let address=listener.local_addr().unwrap();
+        let server_media=media.clone();
+        let server=thread::spawn(move || {
+            let mut ranges=Vec::new();
+            let deadline=Instant::now()+Duration::from_secs(5);
+            while ranges.len()<2 {
+                let Some((mut socket,_))=accept_until(&listener,deadline).unwrap() else {break;};
+                socket.set_read_timeout(Some(Duration::from_secs(3))).unwrap();
+                let head=read_request_head(&mut socket);
+                let (start,end)=parse_range(&head);
+                ranges.push(format!("bytes={start}-{end}"));
+                send_range_response(&mut socket,&server_media,start,end,true);
+            }
+            ranges
+        });
+        let url=format!("http://{address}/synthetic-expanded-cache.ts");
+        let (source,runtime,lease)=make_source(url);
+        lock_unpoison(&source.range_cache).set_limit_bytes(16*1024*1024);
+        let context:OperationContext=lease.context();
+        let metadata=source.metadata("stream",&context).unwrap();
+        assert_eq!(metadata.length,total_length as u64);
+        let rt=tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        let output=rt.block_on(async {
+            let handle=Arc::clone(&source).open_stream("stream",ByteRange{start:0,end_inclusive:total_length as u64-1},&context).await.unwrap().unwrap();
+            let mut stream=handle.stream; let mut out=Vec::with_capacity(total_length);
+            while let Some(chunk)=stream.next().await {out.extend_from_slice(&chunk.unwrap());} out
+        });
+        assert_eq!(output,expected);
+        let before=source.streamed_bytes.load(Ordering::Acquire);
+        let seek_start=u64::try_from(total_length/2).unwrap();
+        let seek_end=seek_start+256*1024-1;
+        let result=rt.block_on(async {
+            let handle=Arc::clone(&source).open_stream("stream",ByteRange{start:seek_start,end_inclusive:seek_end},&context).await?.ok_or(RpcError::InvalidRequest)?;
+            let mut stream=handle.stream; let mut out=Vec::with_capacity((seek_end-seek_start+1) as usize);
+            while let Some(chunk)=stream.next().await {out.extend_from_slice(&chunk?);} Ok::<Vec<u8>,RpcError>(out)
+        });
+        assert_eq!(result.unwrap(),expected[seek_start as usize..=seek_end as usize]);
+        assert_eq!(source.streamed_bytes.load(Ordering::Acquire),before,"cached seek must not read more upstream body bytes");
+        drop(lease);
+        assert_eq!(server.join().unwrap(),vec![
+            format!("bytes=0-{}",RANGE_CHUNK_BYTES-1),
+            format!("bytes={}-{}",RANGE_CHUNK_BYTES,total_length-1)
+        ]);
+        let _=runtime.close(Duration::from_secs(1));
     }
 
     #[test]

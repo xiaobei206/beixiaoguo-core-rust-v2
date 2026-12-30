@@ -295,6 +295,17 @@ public final class BeixiaoguoClient {
     }
     public func stopMediaProxy() throws -> String { try call("StopMediaProxy") }
     public func mediaProxyStatus() throws -> String { try call("GetMediaProxyStatus") }
+    /// Per-stream cache (0...64 MiB) with an optional global cap (0...512 MiB).
+    public func setMediaProxyCacheLimitBytes(_ maxBytes: UInt64, maxTotalBytes: UInt64? = nil) throws -> String {
+        var args: [String: Any] = ["max_bytes": NSNumber(value: min(maxBytes,64*1024*1024))]
+        if let maxTotalBytes { args["max_total_bytes"]=NSNumber(value:min(maxTotalBytes,512*1024*1024)) }
+        return try call("SetMediaProxyCacheLimit",args)
+    }
+    /// Active stream cap (4...64; default 16).
+    public func setMediaProxyStreamLimit(_ maxStreams: Int32) throws -> String {
+        let value=min(max(maxStreams,4),64)
+        return try call("SetMediaProxyStreamLimit",["max_streams":NSNumber(value:value)])
+    }
     /// Registers a concurrent stream on the resident loopback proxy. Keep X-BXG-Capability native-only.
     public func registerMediaProxyStream(url: String, includePathTokenURL: Bool = false) throws -> String {
         try call("RegisterMediaProxyStream", ["url": url, "include_path_token_url": includePathTokenURL])
