@@ -567,8 +567,7 @@ fn trim_global_range_cache(
         if used <= limit {
             return;
         }
-        if preferred_keep.is_some_and(|keep| Arc::as_ptr(source) == keep as *const HostMediaSource)
-        {
+        if preferred_keep.is_some_and(|keep| std::ptr::eq(Arc::as_ptr(source), keep)) {
             continue;
         }
         lock_unpoison(&source.range_cache).evict_bytes(used.saturating_sub(limit));
@@ -3439,11 +3438,10 @@ fn valid_upstream_https_url(url: &str) -> bool {
 #[allow(clippy::unwrap_used)]
 mod tests {
     use super::{
-        CachedMediaMetadata, DEFAULT_METADATA_RANGE_CACHE_BYTES, GlobalRangeCacheBudget,
-        MediaProxyError, MediaProxyManager, MultiStreamMediaSource, RANGE_CHUNK_BYTES, RangeCache,
-        is_mp4_media, lock_unpoison, looks_like_iso_bmff_prefix, normalize_metadata_content_type,
-        parse_content_range, single_reqwest_header, trim_global_range_cache,
-        valid_upstream_https_url,
+        CachedMediaMetadata, MediaProxyError, MediaProxyManager, MultiStreamMediaSource,
+        RANGE_CHUNK_BYTES, RangeCache, is_mp4_media, lock_unpoison,
+        looks_like_iso_bmff_prefix, normalize_metadata_content_type, parse_content_range,
+        single_reqwest_header, trim_global_range_cache, valid_upstream_https_url,
     };
     use reqwest::header::{HeaderMap, HeaderValue};
     use zeroize::Zeroizing;
@@ -4065,7 +4063,7 @@ mod native_stream_integration_tests {
     use super::{
         ByteRange, DEFAULT_METADATA_RANGE_CACHE_BYTES, GlobalRangeCacheBudget, HostMediaSource,
         MAX_TIMEOUT_MS, MediaSource, ProxyDiagnosticState, RANGE_CHUNK_BYTES, RangeCache, RpcError,
-        RpcServer, RpcServerOptions, lock_unpoison, trim_global_range_cache,
+        RpcServer, RpcServerOptions, lock_unpoison,
     };
     use core_media::{AES_BLOCK_BYTES, CencCipher};
     use core_runtime::native_http::NativeHttpConfig;
