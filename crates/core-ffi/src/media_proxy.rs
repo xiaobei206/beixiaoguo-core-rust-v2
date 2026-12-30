@@ -3439,9 +3439,9 @@ fn valid_upstream_https_url(url: &str) -> bool {
 mod tests {
     use super::{
         CachedMediaMetadata, MediaProxyError, MediaProxyManager, MultiStreamMediaSource,
-        RANGE_CHUNK_BYTES, RangeCache, is_mp4_media, lock_unpoison,
-        looks_like_iso_bmff_prefix, normalize_metadata_content_type, parse_content_range,
-        single_reqwest_header, trim_global_range_cache, valid_upstream_https_url,
+        RANGE_CHUNK_BYTES, RangeCache, is_mp4_media, lock_unpoison, looks_like_iso_bmff_prefix,
+        normalize_metadata_content_type, parse_content_range, single_reqwest_header,
+        trim_global_range_cache, valid_upstream_https_url,
     };
     use reqwest::header::{HeaderMap, HeaderValue};
     use zeroize::Zeroizing;
