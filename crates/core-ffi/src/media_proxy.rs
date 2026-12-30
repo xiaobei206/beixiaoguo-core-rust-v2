@@ -482,14 +482,28 @@ impl RangeCache {
     }
 
     fn insert(&mut self, start: u64, end: u64, value: Vec<u8>) {
-        self.insert_bytes(start, end, Bytes::from(value));
+        let expected = end.saturating_sub(start).saturating_add(1);
+        if start > end || expected != value.len() as u64 || value.is_empty() {
+            return;
+        }
+        let bytes = Bytes::from(value);
+        let mut offset = 0usize;
+        while offset < bytes.len() {
+            let chunk_len = (bytes.len() - offset).min(RANGE_CHUNK_BYTES);
+            let Some(chunk_end_offset) = offset.checked_add(chunk_len) else {
+                return;
+            };
+            let chunk_start = start.saturating_add(offset as u64);
+            let chunk_end = chunk_start.saturating_add(chunk_len as u64 - 1);
+            self.insert_bytes(chunk_start, chunk_end, bytes.slice(offset..chunk_end_offset));
+            offset = chunk_end_offset;
+        }
     }
     fn insert_bytes(&mut self, start: u64, end: u64, value: Bytes) {
         let expected = end.saturating_sub(start).saturating_add(1);
         if start > end
             || expected != value.len() as u64
             || value.is_empty()
-            || value.len() > RANGE_CHUNK_BYTES
             || value.len() > self.limit_bytes
             || self.limit_bytes == 0
         {
