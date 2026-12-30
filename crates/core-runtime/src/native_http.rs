@@ -122,7 +122,14 @@ impl NativeHttpTransport {
         deadline: Instant,
         limits: TransportLimits,
     ) -> Result<HttpResponse, CoreError> {
-        self.round_trip_with_client(self.media_client()?, request, cancel, deadline, limits, false)
+        self.round_trip_with_client(
+            self.media_client()?,
+            request,
+            cancel,
+            deadline,
+            limits,
+            false,
+        )
     }
 
     fn round_trip_with_client(
