@@ -1643,6 +1643,8 @@ impl HostMediaSource {
                     length: metadata.length,
                     position: 0,
                     range_cache: Arc::clone(&self.range_cache),
+                    range_cache_global: Arc::clone(&self.range_cache_global),
+                    registry_weak: self.registry_weak.clone(),
                     diagnostics: Arc::clone(&self.diagnostics),
                     cache_writes: true,
                 };
@@ -1830,6 +1832,8 @@ impl MediaSource for HostMediaSource {
             length: metadata.length,
             position: 0,
             range_cache: Arc::clone(&self.range_cache),
+            range_cache_global: Arc::clone(&self.range_cache_global),
+            registry_weak: self.registry_weak.clone(),
             diagnostics: Arc::clone(&self.diagnostics),
             cache_writes: false,
         };
