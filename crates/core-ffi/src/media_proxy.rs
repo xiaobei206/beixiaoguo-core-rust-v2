@@ -495,7 +495,11 @@ impl RangeCache {
             };
             let chunk_start = start.saturating_add(offset as u64);
             let chunk_end = chunk_start.saturating_add(chunk_len as u64 - 1);
-            self.insert_bytes(chunk_start, chunk_end, bytes.slice(offset..chunk_end_offset));
+            self.insert_bytes(
+                chunk_start,
+                chunk_end,
+                bytes.slice(offset..chunk_end_offset),
+            );
             offset = chunk_end_offset;
         }
     }
