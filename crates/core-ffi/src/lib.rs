@@ -1684,6 +1684,8 @@ mod tests {
             "StartMediaProxy",
             "StopMediaProxy",
             "GetMediaProxyStatus",
+            "SetMediaProxyCacheLimit",
+            "SetMediaProxyStreamLimit",
             "RegisterMediaProxyStream",
             "UnregisterMediaProxyStream",
             "ValidateUpdateManifest",

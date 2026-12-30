@@ -11,6 +11,7 @@ on:
       - ".github/release-bootstrap-v1.0.3"
       - ".github/release-bootstrap-v1.0.4"
       - ".github/release-bootstrap-v1.0.5"
+      - ".github/release-bootstrap-v1.0.6"
   workflow_dispatch:
     inputs:
       release_tag:
@@ -129,7 +130,8 @@ jobs:
               github.event.head_commit.message == 'release: bootstrap v1.0.2 publication' ||
               github.event.head_commit.message == 'release: bootstrap v1.0.3 publication' ||
               github.event.head_commit.message == 'release: bootstrap v1.0.4 publication' ||
-              github.event.head_commit.message == 'release: bootstrap v1.0.5 publication'
+              github.event.head_commit.message == 'release: bootstrap v1.0.5 publication' ||
+              github.event.head_commit.message == 'release: bootstrap v1.0.6 publication'
             )
           )
         )
@@ -173,7 +175,9 @@ jobs:
               "release: bootstrap v1.0.3 publication") release_tag="v1.0.3" ;;
               "release: bootstrap v1.0.4 publication") release_tag="v1.0.4" ;;
               "release: bootstrap v1.0.5 publication") release_tag="v1.0.5" ;;
+              "release: bootstrap v1.0.6 publication") release_tag="v1.0.6" ;;
               "release: bootstrap v1.0.5 publication") release_tag="v1.0.5" ;;
+              "release: bootstrap v1.0.6 publication") release_tag="v1.0.6" ;;
               *)
                 echo "Unexpected main-branch release bootstrap commit: $bootstrap_message" >&2
                 exit 1
