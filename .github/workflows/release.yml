@@ -5,13 +5,8 @@ on:
     branches: [main]
     tags: ['v*']
     paths:
-      - ".github/release-bootstrap-v1.0.0"
-      - ".github/release-bootstrap-v1.0.1"
-      - ".github/release-bootstrap-v1.0.2"
-      - ".github/release-bootstrap-v1.0.3"
-      - ".github/release-bootstrap-v1.0.4"
-      - ".github/release-bootstrap-v1.0.5"
-      - ".github/release-bootstrap-v1.0.6"
+      - ".github/release-bootstrap-v*"
+      - ".github/release-repair-v1.0.6"
   workflow_dispatch:
     inputs:
       release_tag:
@@ -29,7 +24,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.release_tag != '' && format('refs/tags/{0}', inputs.release_tag) || github.ref }}
+          ref: ${{ inputs.release_tag != '' && format('refs/tags/{0}', inputs.release_tag) || github.sha }}
       - uses: dtolnay/rust-toolchain@1.88.0
         with:
           components: rustfmt, clippy
@@ -56,7 +51,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.release_tag != '' && format('refs/tags/{0}', inputs.release_tag) || github.ref }}
+          ref: ${{ inputs.release_tag != '' && format('refs/tags/{0}', inputs.release_tag) || github.sha }}
       - uses: dtolnay/rust-toolchain@1.88.0
       - uses: actions/setup-java@v4
         with:
@@ -98,7 +93,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.release_tag != '' && format('refs/tags/{0}', inputs.release_tag) || github.ref }}
+          ref: ${{ inputs.release_tag != '' && format('refs/tags/{0}', inputs.release_tag) || github.sha }}
       - uses: dtolnay/rust-toolchain@1.88.0
       - name: Install pinned C header generator
         run: cargo install cbindgen --version 0.28.0 --locked
@@ -124,15 +119,7 @@ jobs:
           startsWith(github.ref, 'refs/tags/v') ||
           (
             github.ref == 'refs/heads/main' &&
-            (
-              github.event.head_commit.message == 'release: bootstrap v1.0.0 publication' ||
-              github.event.head_commit.message == 'release: bootstrap v1.0.1 publication' ||
-              github.event.head_commit.message == 'release: bootstrap v1.0.2 publication' ||
-              github.event.head_commit.message == 'release: bootstrap v1.0.3 publication' ||
-              github.event.head_commit.message == 'release: bootstrap v1.0.4 publication' ||
-              github.event.head_commit.message == 'release: bootstrap v1.0.5 publication' ||
-              github.event.head_commit.message == 'release: bootstrap v1.0.6 publication'
-            )
+            startsWith(github.event.head_commit.message, 'release: bootstrap v')
           )
         )
       }}
@@ -143,7 +130,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.ref }}
+          ref: ${{ github.sha }}
       - uses: actions/download-artifact@v4
         with:
           name: beixiaoguo-core-android-aar
@@ -168,21 +155,12 @@ jobs:
           release_tag="$GITHUB_REF_NAME"
           if [[ "$GITHUB_REF" == "refs/heads/main" ]]; then
             bootstrap_message="$(git log -1 --format=%s "$GITHUB_SHA")"
-            case "$bootstrap_message" in
-              "release: bootstrap v1.0.0 publication") release_tag="v1.0.0" ;;
-              "release: bootstrap v1.0.1 publication") release_tag="v1.0.1" ;;
-              "release: bootstrap v1.0.2 publication") release_tag="v1.0.2" ;;
-              "release: bootstrap v1.0.3 publication") release_tag="v1.0.3" ;;
-              "release: bootstrap v1.0.4 publication") release_tag="v1.0.4" ;;
-              "release: bootstrap v1.0.5 publication") release_tag="v1.0.5" ;;
-              "release: bootstrap v1.0.6 publication") release_tag="v1.0.6" ;;
-              "release: bootstrap v1.0.5 publication") release_tag="v1.0.5" ;;
-              "release: bootstrap v1.0.6 publication") release_tag="v1.0.6" ;;
-              *)
-                echo "Unexpected main-branch release bootstrap commit: $bootstrap_message" >&2
-                exit 1
-                ;;
-            esac
+            if [[ "$bootstrap_message" =~ ^release:\ bootstrap\ (v[0-9]+\.[0-9]+\.[0-9]+)\ publication$ ]]; then
+              release_tag="${BASH_REMATCH[1]}"
+            else
+              echo "Unexpected main-branch release bootstrap commit: $bootstrap_message" >&2
+              exit 1
+            fi
             if gh release view "$release_tag" >/dev/null 2>&1; then
               echo "Release $release_tag already exists; preserving it so a later iOS asset job can append missing assets."
               exit 0
@@ -214,7 +192,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.ref }}
+          ref: ${{ github.sha }}
       - uses: actions/download-artifact@v4
         with:
           name: beixiaoguo-core-ios-xcframework
@@ -227,14 +205,12 @@ jobs:
           set -euo pipefail
           if [[ "$GITHUB_REF" == "refs/heads/main" ]]; then
             bootstrap_message="$(git log -1 --format=%s "$GITHUB_SHA")"
-            case "$bootstrap_message" in
-              "release: bootstrap v1.0.0 publication") release_tag="v1.0.0" ;;
-              "release: bootstrap v1.0.1 publication") release_tag="v1.0.1" ;;
-              "release: bootstrap v1.0.2 publication") release_tag="v1.0.2" ;;
-              "release: bootstrap v1.0.3 publication") release_tag="v1.0.3" ;;
-              "release: bootstrap v1.0.4 publication") release_tag="v1.0.4" ;;
-              *) echo "Unexpected release bootstrap commit: $bootstrap_message" >&2; exit 1 ;;
-            esac
+            if [[ "$bootstrap_message" =~ ^release:\ bootstrap\ (v[0-9]+\.[0-9]+\.[0-9]+)\ publication$ ]]; then
+              release_tag="${BASH_REMATCH[1]}"
+            else
+              echo "Unexpected main-branch release bootstrap commit: $bootstrap_message" >&2
+              exit 1
+            fi
           else
             release_tag="$GITHUB_REF_NAME"
           fi

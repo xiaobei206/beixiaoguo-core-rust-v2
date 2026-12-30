@@ -42,7 +42,7 @@ permissions:
 
 concurrency:
   group: mobile-bindings-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   android-aar:

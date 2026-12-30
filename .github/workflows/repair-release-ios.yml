@@ -1,0 +1,63 @@
+name: Repair Core v1.0.6 iOS Release Asset
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/release-repair-v1.0.6"
+
+permissions:
+  contents: read
+
+jobs:
+  build-ios:
+    name: Rebuild iOS XCFramework from the exact v1.0.6 tag
+    runs-on: macos-15-intel
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: refs/tags/v1.0.6
+          fetch-depth: 0
+      - uses: dtolnay/rust-toolchain@1.88.0
+      - name: Install pinned C header generator
+        run: cargo install cbindgen --version 0.28.0 --locked
+      - name: Verify generated C header symbols
+        run: bash bindings/scripts/verify-headers.sh
+      - name: Build and verify XCFramework
+        run: bash bindings/ios/build-xcframework.sh
+      - name: Package release asset
+        run: ditto -c -k --sequesterRsrc --keepParent build/native/BeixiaoguoCore.xcframework "$RUNNER_TEMP/BeixiaoguoCore.xcframework.zip"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: repair-v1.0.6-ios-xcframework
+          path: ${{ runner.temp }}/BeixiaoguoCore.xcframework.zip
+          if-no-files-found: error
+          retention-days: 7
+
+  publish-ios:
+    name: Attach repaired XCFramework and refresh v1.0.6 checksums
+    needs: build-ios
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: repair-v1.0.6-ios-xcframework
+          path: release-output/ios
+      - name: Update the existing v1.0.6 release assets
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p release-output/current
+          gh release download v1.0.6 --repo "$GITHUB_REPOSITORY" --dir release-output/current
+          cp release-output/ios/BeixiaoguoCore.xcframework.zip release-output/current/
+          cd release-output/current
+          for asset in beixiaoguo-core-android.aar BeixiaoguoCore.xcframework.zip beixiaoguo_core.h LICENSE; do
+            test -s "$asset" || { echo "Missing release asset: $asset" >&2; exit 1; }
+          done
+          sha256sum beixiaoguo-core-android.aar BeixiaoguoCore.xcframework.zip beixiaoguo_core.h LICENSE > SHA256SUMS.txt
+          gh release upload v1.0.6 BeixiaoguoCore.xcframework.zip SHA256SUMS.txt --clobber --repo "$GITHUB_REPOSITORY"
