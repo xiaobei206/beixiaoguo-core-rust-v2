@@ -4565,26 +4565,27 @@ mod native_stream_integration_tests {
     }
 
     #[test]
-    fn expanded_range_cache_caches_streamed_body_for_zero_network_seek() {
+    fn expanded_range_cache_caches_streamed_body_for_zero_network_seek()
+    -> Result<(), Box<dyn std::error::Error>> {
         let total_length = 2 * 1024 * 1024 + 137;
         let media = (0..total_length)
             .map(|offset| (offset % 251) as u8)
             .collect::<Vec<_>>();
         let expected = media.clone();
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        listener.set_nonblocking(true).unwrap();
-        let address = listener.local_addr().unwrap();
+        let listener = TcpListener::bind("127.0.0.1:0")?;
+        listener.set_nonblocking(true)?;
+        let address = listener.local_addr()?;
         let server_media = media.clone();
         let server = thread::spawn(move || {
             let mut ranges = Vec::new();
             let deadline = Instant::now() + Duration::from_secs(5);
             while ranges.len() < 2 {
-                let Some((mut socket, _)) = accept_until(&listener, deadline).unwrap() else {
+                let Some((mut socket, _)) = accept_until(&listener, deadline).ok().flatten() else {
                     break;
                 };
-                socket
-                    .set_read_timeout(Some(Duration::from_secs(3)))
-                    .unwrap();
+                if socket.set_read_timeout(Some(Duration::from_secs(3))).is_err() {
+                    break;
+                }
                 let head = read_request_head(&mut socket);
                 let (start, end) = parse_range(&head);
                 ranges.push(format!("bytes={start}-{end}"));
@@ -4596,12 +4597,11 @@ mod native_stream_integration_tests {
         let (source, runtime, lease) = make_source(url);
         lock_unpoison(&source.range_cache).set_limit_bytes(16 * 1024 * 1024);
         let context: OperationContext = lease.context();
-        let metadata = source.metadata("stream", &context).unwrap();
+        let metadata = source.metadata("stream", &context)?;
         assert_eq!(metadata.length, total_length as u64);
         let rt = tokio::runtime::Builder::new_current_thread()
             .enable_all()
-            .build()
-            .unwrap();
+            .build()?;
         let output = rt.block_on(async {
             let handle = Arc::clone(&source)
                 .open_stream(
@@ -4612,19 +4612,18 @@ mod native_stream_integration_tests {
                     },
                     &context,
                 )
-                .await
-                .unwrap()
-                .unwrap();
+                .await?
+                .ok_or(RpcError::InvalidRequest)?;
             let mut stream = handle.stream;
             let mut out = Vec::with_capacity(total_length);
             while let Some(chunk) = stream.next().await {
-                out.extend_from_slice(&chunk.unwrap());
+                out.extend_from_slice(&chunk?);
             }
-            out
-        });
+            Ok::<Vec<u8>, Box<dyn std::error::Error>>(out)
+        })?;
         assert_eq!(output, expected);
         let before = source.streamed_bytes.load(Ordering::Acquire);
-        let seek_start = u64::try_from(total_length / 2).unwrap();
+        let seek_start = u64::try_from(total_length / 2)?;
         let seek_end = seek_start + 256 * 1024 - 1;
         let result = rt.block_on(async {
             let handle = Arc::clone(&source)
@@ -4646,7 +4645,7 @@ mod native_stream_integration_tests {
             Ok::<Vec<u8>, RpcError>(out)
         });
         assert_eq!(
-            result.unwrap(),
+            result?,
             expected[seek_start as usize..=seek_end as usize]
         );
         assert_eq!(
@@ -4656,13 +4655,14 @@ mod native_stream_integration_tests {
         );
         drop(lease);
         assert_eq!(
-            server.join().unwrap(),
+            server.join().map_err(|_| std::io::Error::other("synthetic range server panicked"))?,
             vec![
                 format!("bytes=0-{}", RANGE_CHUNK_BYTES - 1),
                 format!("bytes={}-{}", RANGE_CHUNK_BYTES, total_length - 1)
             ]
         );
         let _ = runtime.close(Duration::from_secs(1));
+        Ok(())
     }
 
     #[test]
