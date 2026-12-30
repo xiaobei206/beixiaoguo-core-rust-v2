@@ -51,8 +51,8 @@ pub struct NativeHttpTransport {
 impl NativeHttpTransport {
     pub fn new(config: NativeHttpConfig) -> Result<Self, CoreError> {
         let runtime = shared_runtime()?;
-        let client = build_reqwest_client(&config, true)?;
-        let media_client = build_reqwest_client(&config, false)?;
+        let client = build_reqwest_client(&config, true, false)?;
+        let media_client = build_reqwest_client(&config, false, true)?;
         Ok(Self {
             runtime,
             config,
@@ -95,8 +95,8 @@ impl NativeHttpTransport {
         if self.closed.load(Ordering::Acquire) {
             return Err(CoreError::new(ErrorCode::Canceled, "native_http.closed"));
         }
-        let fresh_api = build_reqwest_client(&self.config, true)?;
-        let fresh_media = build_reqwest_client(&self.config, false)?;
+        let fresh_api = build_reqwest_client(&self.config, true, false)?;
+        let fresh_media = build_reqwest_client(&self.config, false, true)?;
         let mut api_guard = match self.client.write() {
             Ok(guard) => guard,
             Err(poisoned) => poisoned.into_inner(),
@@ -122,7 +122,7 @@ impl NativeHttpTransport {
         deadline: Instant,
         limits: TransportLimits,
     ) -> Result<HttpResponse, CoreError> {
-        self.round_trip_with_client(self.media_client()?, request, cancel, deadline, limits)
+        self.round_trip_with_client(self.media_client()?, request, cancel, deadline, limits, false)
     }
 
     fn round_trip_with_client(
@@ -132,6 +132,7 @@ impl NativeHttpTransport {
         cancel: &CancellationToken,
         deadline: Instant,
         limits: TransportLimits,
+        auto_decompress: bool,
     ) -> Result<HttpResponse, CoreError> {
         if cancel.is_cancelled() || self.closed.load(Ordering::Acquire) {
             return Err(CoreError::new(ErrorCode::Canceled, "native_http.execute"));
@@ -160,19 +161,54 @@ impl NativeHttpTransport {
         let url = request.url.clone();
         let body_bytes = request.body.clone();
         let max_body = limits.max_response_body_bytes;
+        let retry_config = self.config.clone();
         let request_cancel = cancel.clone();
         let close_cancel = self.close_token.clone();
 
         self.run_sync(async move {
+            // Only retry body-less GET/HEAD operations: they are idempotent and can
+            // safely be replayed when a connection fails before response headers.
+            let can_retry_read = (method == reqwest::Method::GET || method == reqwest::Method::HEAD)
+                && body_bytes.is_none();
             let mut builder = client
-                .request(method, &url)
-                .headers(headers)
+                .request(method.clone(), &url)
+                .headers(headers.clone())
                 .timeout(timeout);
-            if let Some(body) = body_bytes {
+            if let Some(body) = body_bytes.clone() {
                 builder = builder.body(body);
             }
             let response = tokio::select! {
-                result = builder.send() => result.map_err(map_reqwest_error)?,
+                result = builder.send() => match result {
+                    Ok(response) => response,
+                    Err(error) if can_retry_read && !error.is_timeout() && !error.is_builder() => {
+                        // A fresh HTTP/1.1 pool avoids reusing a stale HTTP/2/keep-alive
+                        // connection on the fallback attempt. Preserve API decompression
+                        // settings and keep the retry inside the original deadline.
+                        let retry_timeout = deadline
+                            .saturating_duration_since(Instant::now())
+                            .min(Duration::from_millis(limits.request_timeout_ms));
+                        if retry_timeout.is_zero() {
+                            return Err(map_reqwest_error(error, "send"));
+                        }
+                        let retry_client = build_reqwest_client(&retry_config, auto_decompress, true)?;
+                        let retry_builder = retry_client
+                            .request(method.clone(), &url)
+                            .headers(headers.clone())
+                            .timeout(retry_timeout);
+                        tokio::select! {
+                            retry = retry_builder.send() => {
+                                retry.map_err(|retry_error| map_reqwest_error(retry_error, "retry_send"))?
+                            }
+                            _ = wait_cancelled(&request_cancel) => {
+                                return Err(CoreError::new(ErrorCode::Canceled, "native_http.retry_send"));
+                            }
+                            _ = wait_cancelled(&close_cancel) => {
+                                return Err(CoreError::new(ErrorCode::Canceled, "native_http.close_retry"));
+                            }
+                        }
+                    }
+                    Err(error) => return Err(map_reqwest_error(error, "send")),
+                },
                 _ = wait_cancelled(&request_cancel) => {
                     return Err(CoreError::new(ErrorCode::Canceled, "native_http.send"));
                 }
@@ -221,7 +257,7 @@ impl NativeHttpTransport {
                             }
                             body.extend_from_slice(&chunk);
                         }
-                        Some(Err(error)) => return Err(map_reqwest_error(error)),
+                        Some(Err(error)) => return Err(map_reqwest_error(error, "body")),
                         None => break,
                     },
                     _ = wait_cancelled(&request_cancel) => {
@@ -302,6 +338,7 @@ pub fn shared_runtime() -> Result<Arc<tokio::runtime::Runtime>, CoreError> {
 fn build_reqwest_client(
     config: &NativeHttpConfig,
     auto_decompress: bool,
+    force_http1: bool,
 ) -> Result<reqwest::Client, CoreError> {
     let mut builder = reqwest::Client::builder()
         .redirect(Policy::none())
@@ -319,9 +356,10 @@ fn build_reqwest_client(
         .http2_adaptive_window(true)
         .gzip(auto_decompress);
 
-    if !auto_decompress {
+    if force_http1 {
         // Keep media on HTTP/1.1 so a cancelled Range transaction only
         // abandons its own socket rather than sharing a multiplexed connection.
+        // The same switch is used for one fresh retry after a read transport failure.
         builder = builder.http1_only();
     }
 
@@ -353,7 +391,7 @@ impl RoundTripper for NativeHttpTransport {
         deadline: Instant,
         limits: TransportLimits,
     ) -> Result<HttpResponse, CoreError> {
-        self.round_trip_with_client(self.client()?, request, cancel, deadline, limits)
+        self.round_trip_with_client(self.client()?, request, cancel, deadline, limits, true)
     }
 }
 impl ManagedRoundTripper for NativeHttpTransport {
@@ -367,11 +405,21 @@ async fn wait_cancelled(token: &CancellationToken) {
     token.cancelled().await;
 }
 
-fn map_reqwest_error(error: reqwest::Error) -> CoreError {
-    if error.is_timeout() {
-        CoreError::with_source(ErrorCode::Timeout, "native_http.timeout", error)
+fn map_reqwest_error(error: reqwest::Error, stage: &str) -> CoreError {
+    let category = if error.is_timeout() {
+        "timeout"
+    } else if error.is_connect() {
+        "connect"
+    } else if error.is_request() {
+        "request"
     } else {
-        CoreError::with_source(ErrorCode::Transport, "native_http.transport", error)
+        "transport"
+    };
+    let operation = format!("native_http.{stage}.{category}");
+    if error.is_timeout() {
+        CoreError::with_source(ErrorCode::Timeout, operation, error)
+    } else {
+        CoreError::with_source(ErrorCode::Transport, operation, error)
     }
 }
 
@@ -602,6 +650,47 @@ mod tests {
         let _media_client = transport.media_client().unwrap();
         transport.reset_pool().unwrap();
         let _media_client_after_reset = transport.media_client().unwrap();
+        transport.close();
+    }
+
+    #[test]
+    fn native_http_retries_idempotent_read_after_connection_drop() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let server = std::thread::spawn(move || {
+            // Drop the first connection before sending response headers.
+            let (mut first, _) = listener.accept().unwrap();
+            let mut request = [0_u8; 4096];
+            let _ = first.read(&mut request).unwrap();
+            drop(first);
+
+            // The fresh HTTP/1.1 retry should arrive on another connection.
+            let (mut second, _) = listener.accept().unwrap();
+            let _ = second.read(&mut request).unwrap();
+            second
+                .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok")
+                .unwrap();
+        });
+
+        let transport = NativeHttpTransport::new(NativeHttpConfig::default()).unwrap();
+        let request = HttpRequest {
+            method: "GET".to_owned(),
+            url: format!("http://{address}/retry-after-close"),
+            headers: Vec::new(),
+            body: None,
+            signed: false,
+        };
+        let response = transport
+            .round_trip(
+                &request,
+                &CancellationToken::default(),
+                Instant::now() + Duration::from_secs(5),
+                TransportLimits::default(),
+            )
+            .unwrap();
+        assert_eq!(response.status, 200);
+        assert_eq!(response.body, b"ok");
+        server.join().unwrap();
         transport.close();
     }
 }
