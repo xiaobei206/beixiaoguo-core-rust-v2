@@ -4583,7 +4583,10 @@ mod native_stream_integration_tests {
                 let Some((mut socket, _)) = accept_until(&listener, deadline).ok().flatten() else {
                     break;
                 };
-                if socket.set_read_timeout(Some(Duration::from_secs(3))).is_err() {
+                if socket
+                    .set_read_timeout(Some(Duration::from_secs(3)))
+                    .is_err()
+                {
                     break;
                 }
                 let head = read_request_head(&mut socket);
@@ -4644,10 +4647,7 @@ mod native_stream_integration_tests {
             }
             Ok::<Vec<u8>, RpcError>(out)
         });
-        assert_eq!(
-            result?,
-            expected[seek_start as usize..=seek_end as usize]
-        );
+        assert_eq!(result?, expected[seek_start as usize..=seek_end as usize]);
         assert_eq!(
             source.streamed_bytes.load(Ordering::Acquire),
             before,
@@ -4655,7 +4655,9 @@ mod native_stream_integration_tests {
         );
         drop(lease);
         assert_eq!(
-            server.join().map_err(|_| std::io::Error::other("synthetic range server panicked"))?,
+            server
+                .join()
+                .map_err(|_| std::io::Error::other("synthetic range server panicked"))?,
             vec![
                 format!("bytes=0-{}", RANGE_CHUNK_BYTES - 1),
                 format!("bytes={}-{}", RANGE_CHUNK_BYTES, total_length - 1)
