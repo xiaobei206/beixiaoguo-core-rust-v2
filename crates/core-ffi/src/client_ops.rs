@@ -36,8 +36,8 @@ use serde_json::{Value, json};
 use super::host::{CallbackHost, CallbackRegistrationEncoder, CallbackSignatureBackend};
 use super::media_proxy::{
     DEFAULT_MAX_ACTIVE_PROXY_STREAMS, DEFAULT_METADATA_RANGE_CACHE_BYTES,
-    MAX_ACTIVE_PROXY_STREAMS_LIMIT, MAX_METADATA_RANGE_CACHE_BYTES,
-    MAX_TOTAL_RANGE_CACHE_BYTES, MIN_ACTIVE_PROXY_STREAMS,
+    MAX_ACTIVE_PROXY_STREAMS_LIMIT, MAX_METADATA_RANGE_CACHE_BYTES, MAX_TOTAL_RANGE_CACHE_BYTES,
+    MIN_ACTIVE_PROXY_STREAMS,
 };
 use super::{ApiError, ApiResult, Client, api_error_from_core, lock_unpoison};
 
@@ -556,23 +556,36 @@ impl Client {
     }
 
     fn set_media_proxy_cache_limit(&self, args: &Value) -> ApiResult<Value> {
-        let max_bytes=service_usize(args,"max_bytes",DEFAULT_METADATA_RANGE_CACHE_BYTES)?;
-        if max_bytes>MAX_METADATA_RANGE_CACHE_BYTES {
-            return Err(ApiError::new("invalid_argument","max_bytes exceeds the bounded Core native media Range-cache limit."));
+        let max_bytes = service_usize(args, "max_bytes", DEFAULT_METADATA_RANGE_CACHE_BYTES)?;
+        if max_bytes > MAX_METADATA_RANGE_CACHE_BYTES {
+            return Err(ApiError::new(
+                "invalid_argument",
+                "max_bytes exceeds the bounded Core native media Range-cache limit.",
+            ));
         }
-        let total=match args.get("max_total_bytes") {
-            None|Some(Value::Null)=>None,
-            Some(_)=>{let value=service_usize(args,"max_total_bytes",0)?;
-                if value>MAX_TOTAL_RANGE_CACHE_BYTES {return Err(ApiError::new("invalid_argument","max_total_bytes exceeds the bounded Core native global media Range-cache limit."));}
-                Some(value)}
+        let total = match args.get("max_total_bytes") {
+            None | Some(Value::Null) => None,
+            Some(_) => {
+                let value = service_usize(args, "max_total_bytes", 0)?;
+                if value > MAX_TOTAL_RANGE_CACHE_BYTES {
+                    return Err(ApiError::new(
+                        "invalid_argument",
+                        "max_total_bytes exceeds the bounded Core native global media Range-cache limit.",
+                    ));
+                }
+                Some(value)
+            }
         };
-        let (updated,total_limit)=if let Some(total_bytes)=total {
-            self.media_proxy.set_range_cache_limits(max_bytes,Some(total_bytes))
-                .map_err(|message|ApiError::new("invalid_state",message))?
+        let (updated, total_limit) = if let Some(total_bytes) = total {
+            self.media_proxy
+                .set_range_cache_limits(max_bytes, Some(total_bytes))
+                .map_err(|message| ApiError::new("invalid_state", message))?
         } else {
-            let count=self.media_proxy.set_range_cache_limit_bytes(max_bytes)
-                .map_err(|message|ApiError::new("invalid_state",message))?;
-            (count,self.media_proxy.range_cache_total_limit_bytes())
+            let count = self
+                .media_proxy
+                .set_range_cache_limit_bytes(max_bytes)
+                .map_err(|message| ApiError::new("invalid_state", message))?;
+            (count, self.media_proxy.range_cache_total_limit_bytes())
         };
         Ok(json!({
             "max_bytes_per_stream":max_bytes,"active_streams_updated":updated,
@@ -582,15 +595,22 @@ impl Client {
         }))
     }
 
-    fn set_media_proxy_stream_limit(&self,args:&Value)->ApiResult<Value>{
-        let max_streams=service_usize(args,"max_streams",DEFAULT_MAX_ACTIVE_PROXY_STREAMS)?;
-        if !(MIN_ACTIVE_PROXY_STREAMS..=MAX_ACTIVE_PROXY_STREAMS_LIMIT).contains(&max_streams){
-            return Err(ApiError::new("invalid_argument","max_streams must be between 4 and 64."));
+    fn set_media_proxy_stream_limit(&self, args: &Value) -> ApiResult<Value> {
+        let max_streams = service_usize(args, "max_streams", DEFAULT_MAX_ACTIVE_PROXY_STREAMS)?;
+        if !(MIN_ACTIVE_PROXY_STREAMS..=MAX_ACTIVE_PROXY_STREAMS_LIMIT).contains(&max_streams) {
+            return Err(ApiError::new(
+                "invalid_argument",
+                "max_streams must be between 4 and 64.",
+            ));
         }
-        let active_streams=self.media_proxy.set_max_active_streams(max_streams)
-            .map_err(|message|ApiError::new("invalid_state",message))?;
-        Ok(json!({"max_active_streams":max_streams,"active_streams":active_streams,
-            "min_active_streams":MIN_ACTIVE_PROXY_STREAMS,"max_active_streams_limit":MAX_ACTIVE_PROXY_STREAMS_LIMIT}))
+        let active_streams = self
+            .media_proxy
+            .set_max_active_streams(max_streams)
+            .map_err(|message| ApiError::new("invalid_state", message))?;
+        Ok(
+            json!({"max_active_streams":max_streams,"active_streams":active_streams,
+            "min_active_streams":MIN_ACTIVE_PROXY_STREAMS,"max_active_streams_limit":MAX_ACTIVE_PROXY_STREAMS_LIMIT}),
+        )
     }
 
     fn media_proxy_status(&self) -> ApiResult<Value> {
