@@ -4002,8 +4002,8 @@ mod range_cache_tests {
     #[test]
     fn default_native_range_cache_uses_16mib_with_4mib_metadata_tier() {
         use super::{
-            DEFAULT_METADATA_RANGE_CACHE_BYTES, DEFAULT_RANGE_CACHE_LIMIT_BYTES,
-            DEFAULT_MAX_ACTIVE_PROXY_STREAMS, DEFAULT_TOTAL_RANGE_CACHE_BYTES,
+            DEFAULT_MAX_ACTIVE_PROXY_STREAMS, DEFAULT_METADATA_RANGE_CACHE_BYTES,
+            DEFAULT_RANGE_CACHE_LIMIT_BYTES, DEFAULT_TOTAL_RANGE_CACHE_BYTES,
             MAX_TOTAL_RANGE_CACHE_BYTES,
         };
 
@@ -4014,8 +4014,14 @@ mod range_cache_tests {
         assert!(cache.body_caching_enabled());
 
         let manager = MediaProxyManager::default();
-        assert_eq!(manager.current_range_cache_limit_bytes(), DEFAULT_RANGE_CACHE_LIMIT_BYTES);
-        assert_eq!(manager.range_cache_total_limit_bytes(), DEFAULT_TOTAL_RANGE_CACHE_BYTES);
+        assert_eq!(
+            manager.current_range_cache_limit_bytes(),
+            DEFAULT_RANGE_CACHE_LIMIT_BYTES
+        );
+        assert_eq!(
+            manager.range_cache_total_limit_bytes(),
+            DEFAULT_TOTAL_RANGE_CACHE_BYTES
+        );
         assert_eq!(DEFAULT_MAX_ACTIVE_PROXY_STREAMS, 16);
         assert_eq!(MAX_TOTAL_RANGE_CACHE_BYTES, 1024 * 1024 * 1024);
     }

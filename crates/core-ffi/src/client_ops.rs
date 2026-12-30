@@ -36,9 +36,8 @@ use serde_json::{Value, json};
 use super::host::{CallbackHost, CallbackRegistrationEncoder, CallbackSignatureBackend};
 use super::media_proxy::{
     DEFAULT_MAX_ACTIVE_PROXY_STREAMS, DEFAULT_METADATA_RANGE_CACHE_BYTES,
-    DEFAULT_RANGE_CACHE_LIMIT_BYTES, MAX_ACTIVE_PROXY_STREAMS_LIMIT, MAX_METADATA_RANGE_CACHE_BYTES,
-    MAX_TOTAL_RANGE_CACHE_BYTES,
-    MIN_ACTIVE_PROXY_STREAMS,
+    DEFAULT_RANGE_CACHE_LIMIT_BYTES, MAX_ACTIVE_PROXY_STREAMS_LIMIT,
+    MAX_METADATA_RANGE_CACHE_BYTES, MAX_TOTAL_RANGE_CACHE_BYTES, MIN_ACTIVE_PROXY_STREAMS,
 };
 use super::{ApiError, ApiResult, Client, api_error_from_core, lock_unpoison};
 
