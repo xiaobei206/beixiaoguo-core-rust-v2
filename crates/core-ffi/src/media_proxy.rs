@@ -89,9 +89,10 @@ const PROXY_MEDIA_WRITE_TIMEOUT: Duration = Duration::from_secs(180);
 const LAZY_INDEX_WINDOW_BYTES: u64 = 4 * 1024 * 1024;
 const MAX_CACHED_CENC_KEYS: usize = 128;
 pub(crate) const DEFAULT_METADATA_RANGE_CACHE_BYTES: usize = 4 * 1024 * 1024;
+pub(crate) const DEFAULT_RANGE_CACHE_LIMIT_BYTES: usize = 16 * 1024 * 1024;
 pub(crate) const MAX_METADATA_RANGE_CACHE_BYTES: usize = 64 * 1024 * 1024;
 pub(crate) const DEFAULT_TOTAL_RANGE_CACHE_BYTES: usize = 256 * 1024 * 1024;
-pub(crate) const MAX_TOTAL_RANGE_CACHE_BYTES: usize = 512 * 1024 * 1024;
+pub(crate) const MAX_TOTAL_RANGE_CACHE_BYTES: usize = 1024 * 1024 * 1024;
 #[cfg(test)]
 const MAX_LEGACY_PREFIX_COPY_BYTES: usize = 4 * 1024 * 1024;
 // Independent from request/header timeout: slow media origins have a separate 30-second chunk-idle budget.
@@ -138,7 +139,7 @@ struct RangeCache {
 
 impl Default for RangeCache {
     fn default() -> Self {
-        Self::with_limit(DEFAULT_METADATA_RANGE_CACHE_BYTES)
+        Self::with_limit(DEFAULT_RANGE_CACHE_LIMIT_BYTES)
     }
 }
 
@@ -883,7 +884,7 @@ impl MediaProxyManager {
 
     fn current_range_cache_limit_bytes(&self) -> usize {
         lock_unpoison(&self.range_cache_limit_bytes)
-            .unwrap_or(DEFAULT_METADATA_RANGE_CACHE_BYTES)
+            .unwrap_or(DEFAULT_RANGE_CACHE_LIMIT_BYTES)
             .min(MAX_METADATA_RANGE_CACHE_BYTES)
     }
 
@@ -3997,6 +3998,27 @@ mod tests {
 mod range_cache_tests {
     use super::{MAX_METADATA_RANGE_CACHE_BYTES, MediaProxyManager, RangeCache};
     use zeroize::Zeroizing;
+
+    #[test]
+    fn default_native_range_cache_uses_16mib_with_4mib_metadata_tier() {
+        use super::{
+            DEFAULT_METADATA_RANGE_CACHE_BYTES, DEFAULT_RANGE_CACHE_LIMIT_BYTES,
+            DEFAULT_MAX_ACTIVE_PROXY_STREAMS, DEFAULT_TOTAL_RANGE_CACHE_BYTES,
+            MAX_TOTAL_RANGE_CACHE_BYTES,
+        };
+
+        let cache = RangeCache::default();
+        assert_eq!(DEFAULT_METADATA_RANGE_CACHE_BYTES, 4 * 1024 * 1024);
+        assert_eq!(DEFAULT_RANGE_CACHE_LIMIT_BYTES, 16 * 1024 * 1024);
+        assert_eq!(cache.limit_bytes, DEFAULT_RANGE_CACHE_LIMIT_BYTES);
+        assert!(cache.body_caching_enabled());
+
+        let manager = MediaProxyManager::default();
+        assert_eq!(manager.current_range_cache_limit_bytes(), DEFAULT_RANGE_CACHE_LIMIT_BYTES);
+        assert_eq!(manager.range_cache_total_limit_bytes(), DEFAULT_TOTAL_RANGE_CACHE_BYTES);
+        assert_eq!(DEFAULT_MAX_ACTIVE_PROXY_STREAMS, 16);
+        assert_eq!(MAX_TOTAL_RANGE_CACHE_BYTES, 1024 * 1024 * 1024);
+    }
 
     #[test]
     fn overlapping_metadata_ranges_reuse_coverage_and_cache_remains_bounded() {

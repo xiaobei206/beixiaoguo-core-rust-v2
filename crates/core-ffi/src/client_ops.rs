@@ -36,7 +36,8 @@ use serde_json::{Value, json};
 use super::host::{CallbackHost, CallbackRegistrationEncoder, CallbackSignatureBackend};
 use super::media_proxy::{
     DEFAULT_MAX_ACTIVE_PROXY_STREAMS, DEFAULT_METADATA_RANGE_CACHE_BYTES,
-    MAX_ACTIVE_PROXY_STREAMS_LIMIT, MAX_METADATA_RANGE_CACHE_BYTES, MAX_TOTAL_RANGE_CACHE_BYTES,
+    DEFAULT_RANGE_CACHE_LIMIT_BYTES, MAX_ACTIVE_PROXY_STREAMS_LIMIT, MAX_METADATA_RANGE_CACHE_BYTES,
+    MAX_TOTAL_RANGE_CACHE_BYTES,
     MIN_ACTIVE_PROXY_STREAMS,
 };
 use super::{ApiError, ApiResult, Client, api_error_from_core, lock_unpoison};
@@ -556,7 +557,7 @@ impl Client {
     }
 
     fn set_media_proxy_cache_limit(&self, args: &Value) -> ApiResult<Value> {
-        let max_bytes = service_usize(args, "max_bytes", DEFAULT_METADATA_RANGE_CACHE_BYTES)?;
+        let max_bytes = service_usize(args, "max_bytes", DEFAULT_RANGE_CACHE_LIMIT_BYTES)?;
         if max_bytes > MAX_METADATA_RANGE_CACHE_BYTES {
             return Err(ApiError::new(
                 "invalid_argument",

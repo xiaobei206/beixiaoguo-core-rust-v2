@@ -213,13 +213,13 @@ class BeixiaoguoClient internal constructor(
         call("StartMediaProxy", "url" to url, "include_path_token_url" to includePathTokenURL)
     fun stopMediaProxy(): String = call("StopMediaProxy")
     fun mediaProxyStatus(): String = call("GetMediaProxyStatus")
-    /** Set bounded per-stream cache (0..64 MiB) and an optional aggregate cap (0..512 MiB). */
+    /** Set bounded per-stream cache (0..64 MiB) and an optional aggregate cap (0..1024 MiB). */
     @JvmOverloads
     fun setMediaProxyCacheLimitBytes(maxBytes: Long, maxTotalBytes: Long? = null): String =
         if (maxTotalBytes != null) {
             call("SetMediaProxyCacheLimit",
                 "max_bytes" to maxBytes.coerceIn(0L,64L*1024L*1024L),
-                "max_total_bytes" to maxTotalBytes.coerceIn(0L,512L*1024L*1024L))
+                "max_total_bytes" to maxTotalBytes.coerceIn(0L,1024L*1024L*1024L))
         } else call("SetMediaProxyCacheLimit","max_bytes" to maxBytes.coerceIn(0L,64L*1024L*1024L))
     /** Set active stream cap (4..64; default 16). */
     fun setMediaProxyStreamLimit(maxStreams: Int): String =
