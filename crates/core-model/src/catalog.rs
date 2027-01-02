@@ -3,7 +3,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::go_time::GoTime;
-use crate::serde_helpers::{bool_or_null, i64_or_null, is_zero_i64, string_or_null};
+use crate::serde_helpers::{bool_or_null, i64_or_null, is_false, is_zero_i64, string_or_null};
 
 /// Search input. Go's exported struct fields have no explicit JSON tags.
 #[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
