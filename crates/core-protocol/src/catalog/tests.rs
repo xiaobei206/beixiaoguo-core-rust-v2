@@ -1026,6 +1026,48 @@ mod tests {
     }
 
     #[test]
+    fn search_flattens_album_info_nested_user_uploaded_collection()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let body = json!({
+            "code": "0",
+            "search_tabs": [{
+                "tab_type": 11,
+                "has_more": false,
+                "data": [{
+                    "video_data": [{
+                        "series_id": "900000000000000001",
+                        "title": "测试用户上传合集",
+                        "content_type": 1003,
+                        "album_info": {
+                            "album_id_str": "900000000000000001",
+                            "title": "测试用户上传合集",
+                            "episode_cnt": 136,
+                            "ugc_user_info": {"user_id": "synthetic-user"},
+                            "video_detail_list": [{
+                                "series_id_str": "900000000000000002",
+                                "series_title": "测试用户上传合集",
+                                "series_intro": "合集内的可播放短剧",
+                                "series_cover": "https://cover.invalid/ugc-collection.heic",
+                                "content_type": 1001,
+                                "is_local_upload": false
+                            }]
+                        }
+                    }]
+                }]
+            }]
+        });
+        let parsed = V103CatalogProtocol::default()
+            .parse_search_response(200, &serde_json::to_vec(&body)?)?;
+        let items = parsed.items.ok_or("expected parsed search rows")?;
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0].id, "900000000000000002");
+        assert_eq!(items[0].title, "测试用户上传合集");
+        assert_eq!(items[0].episode_count, 136);
+        assert_eq!(items[0].cover_url, "https://cover.invalid/ugc-collection.heic");
+        Ok(())
+    }
+
+    #[test]
     fn search_rejects_has_more_without_next_offset() {
         let body = br#"{"code":0,"search_tabs":[{"tab_type":11,"has_more":true,"data":[]}]}"#;
         assert!(

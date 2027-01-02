@@ -1896,13 +1896,26 @@ impl V103CatalogProtocol {
         }
 
         // Some collection cards contain nested short-drama cards rather than a
-        // directly playable series. Parse only valid nested entries and skip noise.
-        let Some(cards) = detail
+        // directly playable series. Upstream search variants place these rows under
+        // either video_detail.video_detail_list or album_info.video_detail_list.
+        let album_info = object.get("album_info").and_then(Value::as_object);
+        let nested_cards = detail
             .and_then(|value| value.get("video_detail_list"))
             .and_then(Value::as_array)
-        else {
+            .or_else(|| {
+                album_info
+                    .and_then(|album| album.get("video_detail_list"))
+                    .and_then(Value::as_array)
+            });
+        let Some(cards) = nested_cards else {
             return Ok(());
         };
+        let album_episode_count = album_info
+            .and_then(|album| integer(album.get("episode_cnt")).ok().flatten())
+            .unwrap_or(0);
+        // An album-level episode count is only unambiguous when it contains one
+        // nested series; never copy the total across multiple child series.
+        let inherit_album_episode_count = cards.len() == 1 && album_episode_count > 0;
         for card in cards {
             let Some(object) = card.as_object() else {
                 continue;
@@ -1925,6 +1938,10 @@ impl V103CatalogProtocol {
                 .and_then(Value::as_str)
                 .unwrap_or_default()
                 .to_owned();
+            let child_episode_count = integer(object.get("episode_cnt"))
+                .ok()
+                .flatten()
+                .unwrap_or(0);
             page.items.get_or_insert_with(Vec::new).push(CatalogItem {
                 id: card_id,
                 title: card_title.to_owned(),
@@ -1936,10 +1953,13 @@ impl V103CatalogProtocol {
                     .to_owned(),
                 cover_expires_at: cover_expiry(&cover).unwrap_or_default(),
                 cover_url: cover,
-                episode_count: integer(object.get("episode_cnt"))
-                    .ok()
-                    .flatten()
-                    .unwrap_or(0),
+                episode_count: if child_episode_count > 0 {
+                    child_episode_count
+                } else if inherit_album_episode_count {
+                    album_episode_count
+                } else {
+                    0
+                },
             });
             if page.items.as_ref().map_or(0, |items| items.len()) > COLLECTION_LIMIT {
                 return Err(protocol("catalog.search.items_limit"));
