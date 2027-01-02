@@ -1165,7 +1165,9 @@ mod tests {
             );
             let expected_platform = if expected_content_type == 1001 { 0 } else { 3 };
             assert_eq!(
-                value.pointer("/biz_param/video_platform").and_then(Value::as_i64),
+                value
+                    .pointer("/biz_param/video_platform")
+                    .and_then(Value::as_i64),
                 Some(expected_platform)
             );
         }
@@ -1193,7 +1195,9 @@ mod tests {
             Some(2)
         );
         assert_eq!(
-            value.pointer("/biz_param/video_platform").and_then(Value::as_i64),
+            value
+                .pointer("/biz_param/video_platform")
+                .and_then(Value::as_i64),
             Some(0)
         );
         Ok(())
