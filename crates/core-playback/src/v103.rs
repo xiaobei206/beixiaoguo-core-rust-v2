@@ -549,6 +549,7 @@ fn single_body(
     if !valid_content_type(content_type) || device_level == 0 || device_level > 10 {
         return Err(PlaybackError::InvalidArgument);
     }
+    let video_platform = if content_type == 1001 { 0 } else { 3 };
     serde_json::to_vec(&json!({
         "biz_param": {
             "detail_page_version": 0,
@@ -561,7 +562,7 @@ fn single_body(
             "source": 2,
             "use_os_player": false,
             "use_server_dns": false,
-            "video_platform": 3
+            "video_platform": video_platform
         },
         "content_type": content_type,
         "video_id": episode_id
@@ -1162,6 +1163,11 @@ mod tests {
                 value.get("content_type").and_then(Value::as_i64),
                 Some(expected_content_type)
             );
+            let expected_platform = if expected_content_type == 1001 { 0 } else { 3 };
+            assert_eq!(
+                value.pointer("/biz_param/video_platform").and_then(Value::as_i64),
+                Some(expected_platform)
+            );
         }
 
         let explicit = V103PlaybackProtocol::new().with_content_type(1001);
@@ -1185,6 +1191,10 @@ mod tests {
         assert_eq!(
             value.pointer("/biz_param/source").and_then(Value::as_i64),
             Some(2)
+        );
+        assert_eq!(
+            value.pointer("/biz_param/video_platform").and_then(Value::as_i64),
+            Some(0)
         );
         Ok(())
     }
