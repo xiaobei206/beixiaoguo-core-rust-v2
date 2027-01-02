@@ -353,7 +353,11 @@ impl<P: V103PlaybackProfile> PlaybackProtocol<P> for V103PlaybackProtocol<'_> {
                 .map(|origins| origins.len().min(u8::MAX as usize) as u8)
                 .unwrap_or(0),
             PlaybackRoute::SingleV5 => {
-                if self.content_type_explicit { 2 } else { 3 }
+                if self.content_type_explicit {
+                    2
+                } else {
+                    3
+                }
             }
             PlaybackRoute::MultiV5 => 2,
             PlaybackRoute::DynamicV5 => 1,
@@ -1169,7 +1173,10 @@ mod tests {
         }
 
         let explicit = V103PlaybackProtocol::new().with_content_type(1001);
-        assert_eq!(explicit.max_route_attempts(PlaybackRoute::SingleV5, &profile), 2);
+        assert_eq!(
+            explicit.max_route_attempts(PlaybackRoute::SingleV5, &profile),
+            2
+        );
         let request = explicit.build_playback_request(
             PlaybackRoute::SingleV5,
             "episode-captured-001",
@@ -1179,8 +1186,14 @@ mod tests {
         )?;
         let body = gunzip(&request.body)?;
         let value: Value = serde_json::from_slice(&body)?;
-        assert_eq!(value.get("content_type").and_then(Value::as_i64), Some(1001));
-        assert_eq!(value.pointer("/biz_param/source").and_then(Value::as_i64), Some(2));
+        assert_eq!(
+            value.get("content_type").and_then(Value::as_i64),
+            Some(1001)
+        );
+        assert_eq!(
+            value.pointer("/biz_param/source").and_then(Value::as_i64),
+            Some(2)
+        );
         Ok(())
     }
 

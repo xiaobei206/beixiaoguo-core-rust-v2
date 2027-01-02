@@ -1,1 +1,1 @@
-Publish Core v1.0.12 with HAR-backed source/content-type playback fixes and bounded retry tests.
+Publish Core v1.0.12 with HAR-backed source/content-type playback fixes and bounded retry tests. Rustfmt follow-up.
