@@ -652,7 +652,7 @@ fn query_pairs(
         ("cdid", &metadata.cdid),
         ("channel", &metadata.channel),
         ("aid", "8662"),
-        ("app_name", "novel"),
+        ("app_name", "novelread"),
         ("version_code", V103_PLAYBACK_VERSION_CODE),
         ("version_name", V103_PLAYBACK_VERSION_NAME),
         ("manifest_version_code", V103_PLAYBACK_VERSION_CODE),
@@ -1119,6 +1119,8 @@ mod tests {
         assert!(first.url.contains("api5-normal-sinfonlineb"));
         assert!(second.url.contains("api5-normal-sinfonlinea"));
         assert!(first.url.contains("video_id=episode-1"));
+        assert!(first.url.contains("app_name=novelread"));
+        assert!(second.url.contains("app_name=novelread"));
         assert_eq!(first.signing, PlaybackSigningMode::V5);
         Ok(())
     }
@@ -1150,6 +1152,7 @@ mod tests {
                 1_800_000_000_000,
             )?;
             assert!(request.url.contains(expected_path));
+            assert!(request.url.contains("app_name=novelread"));
             assert_eq!(request.method, "POST");
             assert_eq!(request.signing, PlaybackSigningMode::V5);
             assert_eq!(
@@ -1251,6 +1254,7 @@ mod tests {
         )?;
         assert_eq!(request.signing, PlaybackSigningMode::PreSigned);
         assert!(request.url.contains("signature=synthetic"));
+        assert!(request.url.contains("app_name=novelread"));
         assert_eq!(
             request.headers.get("Content-Type").map(String::as_str),
             Some("application/json; charset=UTF-8")

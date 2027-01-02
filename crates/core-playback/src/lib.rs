@@ -1957,6 +1957,77 @@ mod tests {
     }
 
     #[test]
+    fn captured_video_model_v1_envelope_parses_embedded_model_json()
+    -> Result<(), Box<dyn std::error::Error>> {
+        // Mirrors the official video_model/v1 response shape: video_model is
+        // a JSON string nested inside the outer JSON data object.
+        let model = serde_json::json!({
+            "status": 10,
+            "message": "success",
+            "version": 3,
+            "video_id": "v0-captured-video-id",
+            "enable_ssl": true,
+            "video_duration": 101.934,
+            "media_type": "video",
+            "url_expire": "1900000000",
+            "video_list": [
+                {
+                    "main_url": "https://media.example.invalid/360p.mp4",
+                    "backup_url": "https://backup.example.invalid/360p.mp4",
+                    "video_meta": {
+                        "definition": "360p",
+                        "quality": "normal",
+                        "vtype": "mp4",
+                        "vwidth": 640,
+                        "vheight": 360,
+                        "bitrate": 604032,
+                        "codec_type": "h264",
+                        "size": 7696432,
+                        "fps": 60
+                    },
+                    "quality_type": 40
+                },
+                {
+                    "main_url": "https://media.example.invalid/720p.mp4",
+                    "backup_url": "https://backup.example.invalid/720p.mp4",
+                    "video_meta": {
+                        "definition": "720p",
+                        "quality": "normal",
+                        "vtype": "mp4",
+                        "vwidth": 1280,
+                        "vheight": 720,
+                        "bitrate": 795537,
+                        "codec_type": "bytevc1",
+                        "size": 10143109,
+                        "fps": 30
+                    },
+                    "quality_type": 10
+                }
+            ]
+        });
+        let response = serde_json::json!({
+            "BaseResp": {"StatusCode": 0, "StatusMessage": "success"},
+            "code": 0,
+            "data": {
+                "expire_time": 1900000000,
+                "video_height": 360,
+                "video_model": model.to_string(),
+                "video_width": 640
+            },
+            "message": "请求成功"
+        });
+
+        let parsed = parse_v103_playback_response(&serde_json::to_vec(&response)?, "episode-captured-001")?;
+        assert_eq!(parsed.video_id, "v0-captured-video-id");
+        assert_eq!(parsed.duration_seconds, 102);
+        assert_eq!(parsed.streams.len(), 2);
+        assert_eq!(parsed.streams[0].definition, "360p");
+        assert_eq!(parsed.streams[0].codec, "h264");
+        assert_eq!(parsed.streams[1].definition, "720p");
+        Ok(())
+    }
+
+    #[test]
     fn nested_video_model_fallback_survives_no_compatible_stream()
     -> Result<(), Box<dyn std::error::Error>> {
         let mut body: Value = serde_json::from_str(&fixture_text()?)?;
