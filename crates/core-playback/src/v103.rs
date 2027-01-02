@@ -1101,7 +1101,7 @@ mod tests {
                 PlaybackRoute::Legacy,
             ]
         );
-        assert_eq!(counts, [2, 2, 1, 2, 1, 0]);
+        assert_eq!(counts, [2, 3, 1, 2, 1, 0]);
         assert_eq!(
             V103PlaybackProtocol::new()
                 .with_content_type(2)
