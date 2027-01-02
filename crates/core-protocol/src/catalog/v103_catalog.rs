@@ -958,17 +958,27 @@ impl V103CatalogProtocol {
             return Err(protocol("catalog.album.id_mismatch"));
         }
 
-        let title = strict_optional_text(object.get("album_title"), "catalog.album.title")?
-            .trim()
-            .to_owned();
-        let description =
-            strict_optional_text(object.get("album_intro"), "catalog.album.description")?
-                .split_whitespace()
-                .collect::<Vec<_>>()
-                .join(" ");
-        let cover_url = strict_optional_text(object.get("album_cover"), "catalog.album.cover_url")?
-            .trim()
-            .to_owned();
+        // Red Fruit's live album_detail payload uses title/intro/cover, while
+        // conventional catalog payloads may use album_title/album_intro/album_cover.
+        let title = strict_optional_text(
+            object.get("album_title").or_else(|| object.get("title")),
+            "catalog.album.title",
+        )?
+        .trim()
+        .to_owned();
+        let description = strict_optional_text(
+            object.get("album_intro").or_else(|| object.get("intro")),
+            "catalog.album.description",
+        )?
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+        let cover_url = strict_optional_text(
+            object.get("album_cover").or_else(|| object.get("cover")),
+            "catalog.album.cover_url",
+        )?
+        .trim()
+        .to_owned();
         if title.len() > 512
             || description.len() > 4096
             || has_control_chars(&title)

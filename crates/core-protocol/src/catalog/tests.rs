@@ -1069,8 +1069,9 @@ mod tests {
     -> Result<(), Box<dyn std::error::Error>> {
         let body = json!({ "code": 0, "data": { "album_data": {
             "album_id_str": "900000000000000001",
-            "album_title": "测试用户上传合集",
-            "album_cover": "https://cover.invalid/ugc-album.heic",
+            "title": "测试用户上传合集",
+            "cover": "https://cover.invalid/ugc-album.heic",
+            "intro": "真实 album_detail 字段别名",
             "episode_cnt": 3,
             "video_detail_list": [
                 {"series_id_str":"900000000000000002","series_title":"测试合集","series_cover":"https://cover.invalid/ep1.jpg","video_list":[{"vid":"900000000000000002","vid_index":1,"duration":45,"disable_play":false}]},
@@ -1081,6 +1082,9 @@ mod tests {
         let album = V103CatalogProtocol::default()
             .parse_album_response(200, &serde_json::to_vec(&body)?, "900000000000000001")?;
         assert!(album.is_episode_collection);
+        assert_eq!(album.title, "测试用户上传合集");
+        assert_eq!(album.cover_url, "https://cover.invalid/ugc-album.heic");
+        assert_eq!(album.description, "真实 album_detail 字段别名");
         assert_eq!(album.season_count, 3);
         assert_eq!(album.seasons.len(), 3);
         assert_eq!(album.seasons[0].series_id, "900000000000000002");
