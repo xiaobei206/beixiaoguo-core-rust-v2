@@ -1,1 +1,1 @@
-Publish Core v1.0.12 with HAR-backed source/content-type playback fixes and bounded retry tests. Rustfmt follow-up. Route ceiling assertion updated for content-type fallback.
+Publish Core v1.0.12 with HAR-backed source/content-type playback fixes and bounded retry tests. Keep the Go-compatible two-attempt route ceiling.

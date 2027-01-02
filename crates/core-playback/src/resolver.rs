@@ -1319,10 +1319,9 @@ impl<'a, P: PlaybackProfile> PlaybackResolver<'a, P> {
 
 fn valid_route_attempts(route: PlaybackRoute, declared: u8, used: u8) -> bool {
     match route {
-        PlaybackRoute::SingleV5 => {
-            (declared == 2 || declared == 3) && (1..=declared).contains(&used)
+        PlaybackRoute::SingleV5 | PlaybackRoute::MultiV5 => {
+            declared == 2 && (used == 1 || used == 2)
         }
-        PlaybackRoute::MultiV5 => declared == 2 && (used == 1 || used == 2),
         PlaybackRoute::VideoTab => used == 1 || used == 2,
         PlaybackRoute::DynamicV5 | PlaybackRoute::NoSceneMultiV5 | PlaybackRoute::Legacy => {
             declared == 1 && used == 1

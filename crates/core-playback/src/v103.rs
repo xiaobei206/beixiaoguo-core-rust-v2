@@ -197,7 +197,6 @@ impl<'a> V103PlaybackProtocol<'a> {
         match attempt {
             1 => self.effective_content_type(),
             2 => 1001,
-            3 => 1004,
             _ => self.effective_content_type(),
         }
     }
@@ -255,7 +254,7 @@ impl<'a> V103PlaybackProtocol<'a> {
                 ("GET", V103_PLAYBACK_VIDEO_TAB_PATH, Vec::new())
             }
             PlaybackRoute::SingleV5 => {
-                if attempt == 0 || attempt > 3 {
+                if attempt == 0 || attempt > 2 {
                     return Err(PlaybackError::InvalidArgument);
                 }
                 (
@@ -352,14 +351,7 @@ impl<P: V103PlaybackProfile> PlaybackProtocol<P> for V103PlaybackProtocol<'_> {
                 .origins()
                 .map(|origins| origins.len().min(u8::MAX as usize) as u8)
                 .unwrap_or(0),
-            PlaybackRoute::SingleV5 => {
-                if self.content_type_explicit {
-                    2
-                } else {
-                    3
-                }
-            }
-            PlaybackRoute::MultiV5 => 2,
+            PlaybackRoute::SingleV5 | PlaybackRoute::MultiV5 => 2,
             PlaybackRoute::DynamicV5 => 1,
             PlaybackRoute::NoSceneMultiV5 => {
                 if self.effective_content_type() == 1 {
@@ -1101,7 +1093,7 @@ mod tests {
                 PlaybackRoute::Legacy,
             ]
         );
-        assert_eq!(counts, [2, 3, 1, 2, 1, 0]);
+        assert_eq!(counts, [2, 2, 1, 2, 1, 0]);
         assert_eq!(
             V103PlaybackProtocol::new()
                 .with_content_type(2)
@@ -1152,7 +1144,7 @@ mod tests {
     -> Result<(), Box<dyn std::error::Error>> {
         let protocol = V103PlaybackProtocol::new();
         let profile = profile();
-        for (attempt, expected_content_type) in [(1, 1), (2, 1001), (3, 1004)] {
+        for (attempt, expected_content_type) in [(1, 1), (2, 1001)] {
             let request = protocol.build_playback_request(
                 PlaybackRoute::SingleV5,
                 "episode-captured-001",

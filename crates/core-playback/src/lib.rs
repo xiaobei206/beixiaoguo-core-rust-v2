@@ -160,8 +160,7 @@ impl PlaybackRoute {
                     1
                 }
             }
-            Self::SingleV5 => 3,
-            Self::MultiV5 => 2,
+            Self::SingleV5 | Self::MultiV5 => 2,
             Self::DynamicV5 | Self::Legacy => 1,
             Self::NoSceneMultiV5 => {
                 if content_type == 1 {
