@@ -990,9 +990,14 @@ impl V103CatalogProtocol {
                 _ => (object.get("video_list"), false),
             },
         };
+        let season_row_limit = if is_episode_collection {
+            CATALOG_ALBUM_ENTRY_LIMIT
+        } else {
+            100
+        };
         let season_rows = object_list_limited(
             season_rows_value,
-            CATALOG_ALBUM_ENTRY_LIMIT,
+            season_row_limit,
             "catalog.album.seasons",
         )?;
         let mut seasons = Vec::with_capacity(season_rows.len());
@@ -1023,8 +1028,16 @@ impl V103CatalogProtocol {
             }
             validate_season_cover_url(&season_cover)
                 .map_err(|_| protocol("catalog.album.season_cover"))?;
-            let raw_season_index =
-                bounded_wire_int(row.get("season_index"), 2_000, "catalog.album.season_index")?;
+            let max_season_index = if is_episode_collection {
+                CATALOG_ALBUM_ENTRY_LIMIT as i64
+            } else {
+                1_000
+            };
+            let raw_season_index = bounded_wire_int(
+                row.get("season_index"),
+                max_season_index,
+                "catalog.album.season_index",
+            )?;
             let child_video_index = row
                 .get("video_list")
                 .and_then(Value::as_array)
@@ -1063,7 +1076,7 @@ impl V103CatalogProtocol {
                     status,
                 });
             }
-            if index >= CATALOG_ALBUM_ENTRY_LIMIT {
+            if index >= season_row_limit {
                 return Err(protocol("catalog.album.season_limit"));
             }
         }
