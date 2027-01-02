@@ -2017,7 +2017,8 @@ mod tests {
             "message": "请求成功"
         });
 
-        let parsed = parse_v103_playback_response(&serde_json::to_vec(&response)?, "episode-captured-001")?;
+        let parsed =
+            parse_v103_playback_response(&serde_json::to_vec(&response)?, "episode-captured-001")?;
         assert_eq!(parsed.video_id, "v0-captured-video-id");
         assert_eq!(parsed.duration_seconds, 102);
         assert_eq!(parsed.streams.len(), 2);
