@@ -1026,44 +1026,69 @@ mod tests {
     }
 
     #[test]
-    fn search_flattens_album_info_nested_user_uploaded_collection()
+    fn search_preserves_ugc_album_container_instead_of_flattening_preview()
     -> Result<(), Box<dyn std::error::Error>> {
         let body = json!({
             "code": "0",
-            "search_tabs": [{
-                "tab_type": 11,
-                "has_more": false,
-                "data": [{
-                    "video_data": [{
-                        "series_id": "900000000000000001",
-                        "title": "测试用户上传合集",
-                        "content_type": 1003,
-                        "album_info": {
-                            "album_id_str": "900000000000000001",
-                            "title": "测试用户上传合集",
-                            "episode_cnt": 136,
-                            "ugc_user_info": {"user_id": "synthetic-user"},
-                            "video_detail_list": [{
-                                "series_id_str": "900000000000000002",
-                                "series_title": "测试用户上传合集",
-                                "series_intro": "合集内的可播放短剧",
-                                "series_cover": "https://cover.invalid/ugc-collection.heic",
-                                "content_type": 1001,
-                                "is_local_upload": false
-                            }]
-                        }
-                    }]
+            "search_tabs": [{ "tab_type": 11, "has_more": false, "data": [{
+                "video_data": [{
+                    "series_id": "900000000000000001",
+                    "title": "测试用户上传合集",
+                    "content_type": 1003,
+                    "cover": "https://cover.invalid/ugc-album.heic",
+                    "album_info": {
+                        "album_id_str": "900000000000000001",
+                        "album_title": "测试用户上传合集",
+                        "episode_cnt": 109,
+                        "album_cover": "https://cover.invalid/ugc-album.heic",
+                        "video_detail_list": [{
+                            "series_id_str": "900000000000000002",
+                            "series_title": "测试用户上传合集",
+                            "series_cover": "https://cover.invalid/ugc-episode-1.heic",
+                            "content_type": 1001,
+                            "video_list": [{"vid_index": 1}]
+                        }]
+                    }
                 }]
-            }]
+            }]}]
         });
         let parsed = V103CatalogProtocol::default()
             .parse_search_response(200, &serde_json::to_vec(&body)?)?;
         let items = parsed.items.ok_or("expected parsed search rows")?;
         assert_eq!(items.len(), 1);
-        assert_eq!(items[0].id, "900000000000000002");
+        assert_eq!(items[0].id, "900000000000000001");
+        assert!(items[0].is_album);
         assert_eq!(items[0].title, "测试用户上传合集");
-        assert_eq!(items[0].episode_count, 136);
-        assert_eq!(items[0].cover_url, "https://cover.invalid/ugc-collection.heic");
+        assert_eq!(items[0].episode_count, 109);
+        assert_eq!(items[0].cover_url, "https://cover.invalid/ugc-album.heic");
+        Ok(())
+    }
+
+    #[test]
+    fn album_detail_parses_all_ugc_video_detail_rows_and_indices()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let body = json!({ "code": 0, "data": { "album_data": {
+            "album_id_str": "900000000000000001",
+            "album_title": "测试用户上传合集",
+            "album_cover": "https://cover.invalid/ugc-album.heic",
+            "episode_cnt": 3,
+            "video_detail_list": [
+                {"series_id_str":"900000000000000002","series_title":"测试合集","series_cover":"https://cover.invalid/ep1.jpg","video_list":[{"vid":"900000000000000002","vid_index":1,"duration":45,"disable_play":false}]},
+                {"series_id_str":"900000000000000003","series_title":"测试合集","series_cover":"https://cover.invalid/ep2.jpg","video_list":[{"vid":"900000000000000003","vid_index":2,"duration":48,"disable_play":false}]},
+                {"series_id_str":"900000000000000004","series_title":"测试合集","series_cover":"https://cover.invalid/ep3.jpg","video_list":[{"vid":"900000000000000004","vid_index":3,"duration":51,"disable_play":false}]}
+            ]
+        }}});
+        let album = V103CatalogProtocol::default()
+            .parse_album_response(200, &serde_json::to_vec(&body)?, "900000000000000001")?;
+        assert!(album.is_episode_collection);
+        assert_eq!(album.season_count, 3);
+        assert_eq!(album.seasons.len(), 3);
+        assert_eq!(album.seasons[0].series_id, "900000000000000002");
+        assert_eq!(album.seasons[0].index, 1);
+        assert_eq!(album.seasons[1].series_id, "900000000000000003");
+        assert_eq!(album.seasons[1].index, 2);
+        assert_eq!(album.seasons[2].series_id, "900000000000000004");
+        assert_eq!(album.seasons[2].index, 3);
         Ok(())
     }
 
@@ -1863,6 +1888,7 @@ fn append_discover_video(video: &Value, output: &mut Vec<CatalogItem>) -> Result
             cover_expires_at: cover_expiry(&cover).unwrap_or_default(),
             cover_url: cover,
             episode_count,
+            is_album: false,
         });
     }
     for card in detail_cards {
@@ -1896,6 +1922,7 @@ fn append_discover_card(card: &Value, output: &mut Vec<CatalogItem>) -> Result<(
         cover_expires_at: cover_expiry(&cover).unwrap_or_default(),
         cover_url: cover,
         episode_count,
+        is_album: false,
     });
     Ok(())
 }
@@ -1925,6 +1952,7 @@ fn append_discover_book(book: &Value, output: &mut Vec<CatalogItem>) -> Result<(
         cover_expires_at: cover_expiry(&cover).unwrap_or_default(),
         cover_url: cover,
         episode_count,
+        is_album: false,
     });
     Ok(())
 }

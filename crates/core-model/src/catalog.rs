@@ -46,6 +46,8 @@ pub struct CatalogItem {
         deserialize_with = "i64_or_null"
     )]
     pub episode_count: i64,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub is_album: bool,
 }
 
 /// A page preserves nil (null) and allocated-empty ([]) item slices.

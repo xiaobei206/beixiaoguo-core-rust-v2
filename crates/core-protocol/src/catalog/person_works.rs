@@ -929,6 +929,7 @@ impl V103CatalogProtocol {
                 cover_url: cover_url.clone(),
                 cover_expires_at: cover_expiry(&cover_url).unwrap_or_default(),
                 episode_count,
+                is_album: false,
             });
         }
         Ok(CatalogShortFilterResult {

@@ -1,6 +1,7 @@
 
 const DEFAULT_API_ORIGIN: &str = "https://api5-normal-sinfonlinea.fqnovel.com";
 const ALBUM_PATH: &str = "/novel/player/album_detail/v1/";
+const CATALOG_ALBUM_ENTRY_LIMIT: usize = 2_000;
 const SERIES_DETAIL_PATH: &str = "/novel/player/video_detail/v1/";
 const SERIES_DETAIL_VIDEO_LIMIT: usize = 100;
 const SERIES_DETAIL_EPISODE_LIMIT: usize = 2_000;
@@ -258,6 +259,8 @@ pub struct CatalogAlbum {
     pub season_count: i64,
     #[serde(default)]
     pub seasons: Vec<CatalogAlbumSeason>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub is_episode_collection: bool,
 }
 
 /// The selected related-work cell returned on a series detail page.

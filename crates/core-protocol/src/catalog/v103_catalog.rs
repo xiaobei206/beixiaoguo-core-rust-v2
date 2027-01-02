@@ -983,11 +983,18 @@ impl V103CatalogProtocol {
             1_000,
             "catalog.album.season_count",
         )?;
-        let season_rows_value = match object.get("series_list") {
-            None | Some(Value::Null) => object.get("video_list"),
-            value => value,
+        let (season_rows_value, is_episode_collection) = match object.get("series_list") {
+            Some(value) if !value.is_null() => (Some(value), false),
+            _ => match object.get("video_detail_list") {
+                Some(value) if !value.is_null() => (Some(value), true),
+                _ => (object.get("video_list"), false),
+            },
         };
-        let season_rows = object_list_limited(season_rows_value, 100, "catalog.album.seasons")?;
+        let season_rows = object_list_limited(
+            season_rows_value,
+            CATALOG_ALBUM_ENTRY_LIMIT,
+            "catalog.album.seasons",
+        )?;
         let mut seasons = Vec::with_capacity(season_rows.len());
         let mut seen = HashSet::with_capacity(season_rows.len());
         for (index, row) in season_rows.iter().enumerate() {
@@ -1016,8 +1023,27 @@ impl V103CatalogProtocol {
             }
             validate_season_cover_url(&season_cover)
                 .map_err(|_| protocol("catalog.album.season_cover"))?;
-            let season_index =
-                bounded_wire_int(row.get("season_index"), 1_000, "catalog.album.season_index")?;
+            let raw_season_index =
+                bounded_wire_int(row.get("season_index"), 2_000, "catalog.album.season_index")?;
+            let child_video_index = row
+                .get("video_list")
+                .and_then(Value::as_array)
+                .and_then(|videos| videos.first())
+                .and_then(|video| video.get("vid_index"))
+                .and_then(|value| integer(Some(value)).ok().flatten())
+                .unwrap_or(0);
+            let season_index = if raw_season_index > 0 {
+                raw_season_index
+            } else if is_episode_collection {
+                if child_video_index > 0 {
+                    child_video_index
+                } else {
+                    i64::try_from(index + 1)
+                        .map_err(|_| protocol("catalog.album.season_index"))?
+                }
+            } else {
+                raw_season_index
+            };
             let episode_count = bounded_wire_int(
                 row.get("episode_cnt"),
                 100_000,
@@ -1037,7 +1063,7 @@ impl V103CatalogProtocol {
                     status,
                 });
             }
-            if index >= 100 {
+            if index >= CATALOG_ALBUM_ENTRY_LIMIT {
                 return Err(protocol("catalog.album.season_limit"));
             }
         }
@@ -1054,6 +1080,7 @@ impl V103CatalogProtocol {
             cover_url,
             season_count,
             seasons,
+            is_episode_collection,
         })
     }
 
@@ -1800,6 +1827,48 @@ impl V103CatalogProtocol {
             return Ok(());
         };
 
+        if integer(object.get("content_type")).ok().flatten() == Some(1003) {
+            let album = match object.get("album_info").and_then(Value::as_object) {
+                Some(album) => album,
+                None => return Ok(()),
+            };
+            let requested_id = preferred_wire_string(album.get("album_id_str"), album.get("album_id"))
+                .unwrap_or_default();
+            let fallback_id = preferred_wire_string(object.get("series_id_str"), object.get("series_id"))
+                .unwrap_or_default();
+            let album_id = if valid_catalog_series_id(&requested_id) { requested_id } else { fallback_id };
+            let album_title = album.get("album_title").or_else(|| album.get("title"))
+                .and_then(Value::as_str).unwrap_or_default().trim();
+            let album_title = if album_title.is_empty() {
+                object.get("title").and_then(Value::as_str).unwrap_or_default().trim()
+            } else { album_title };
+            if !valid_catalog_series_id(&album_id) || album_title.is_empty() {
+                return Ok(());
+            }
+            let mut cover = album.get("album_cover").or_else(|| album.get("cover"))
+                .and_then(Value::as_str).unwrap_or_default().to_owned();
+            if cover.is_empty() {
+                cover = object.get("cover").and_then(Value::as_str).unwrap_or_default().to_owned();
+            }
+            let description = album.get("album_intro").or_else(|| album.get("intro"))
+                .and_then(Value::as_str).unwrap_or_default().trim().to_owned();
+            let episode_count = integer(album.get("episode_cnt")).ok().flatten()
+                .filter(|count| *count > 0 && *count <= 100_000).unwrap_or(0);
+            page.items.get_or_insert_with(Vec::new).push(CatalogItem {
+                id: album_id,
+                title: album_title.to_owned(),
+                description,
+                cover_expires_at: cover_expiry(&cover).unwrap_or_default(),
+                cover_url: cover,
+                episode_count,
+                is_album: true,
+            });
+            if page.items.as_ref().map_or(0, |items| items.len()) > COLLECTION_LIMIT {
+                return Err(protocol("catalog.search.items_limit"));
+            }
+            return Ok(());
+        }
+
         // Some server variants stringify video_detail instead of returning an object.
         // Accept valid object JSON; null, empty and malformed strings are skipped safely.
         let detail_value: Option<std::borrow::Cow<'_, Value>> = match object.get("video_detail") {
@@ -1887,6 +1956,7 @@ impl V103CatalogProtocol {
                 cover_expires_at: cover_expiry(&cover).unwrap_or_default(),
                 cover_url: cover,
                 episode_count,
+                is_album: false,
             };
             page.items.get_or_insert_with(Vec::new).push(item);
             if page.items.as_ref().map_or(0, |items| items.len()) > COLLECTION_LIMIT {
@@ -1960,6 +2030,7 @@ impl V103CatalogProtocol {
                 } else {
                     0
                 },
+                is_album: false,
             });
             if page.items.as_ref().map_or(0, |items| items.len()) > COLLECTION_LIMIT {
                 return Err(protocol("catalog.search.items_limit"));
@@ -2291,6 +2362,7 @@ impl V103CatalogProtocol {
                 cover_url: cover.clone(),
                 cover_expires_at: cover_expiry(&cover).unwrap_or_default(),
                 episode_count,
+                is_album: false,
             },
             status,
             pay_type,
@@ -3188,6 +3260,7 @@ fn parse_recommendation_items(
             cover_expires_at: cover_expiry(&cover_url).unwrap_or_default(),
             cover_url,
             episode_count,
+            is_album: false,
         });
     }
     Ok(items)
