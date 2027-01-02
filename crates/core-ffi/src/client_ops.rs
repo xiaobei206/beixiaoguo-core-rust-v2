@@ -2068,6 +2068,31 @@ impl Client {
             .and_then(Value::as_str)
             .unwrap_or_default()
             .to_owned();
+        let requested_content_type =
+            match get_field_compat(root_map, &["content_type", "contentType", "ContentType"]) {
+                None | Some(Value::Null) => None,
+                Some(value) => {
+                    let content_type = value
+                        .as_i64()
+                        .and_then(|number| i32::try_from(number).ok())
+                        .ok_or_else(|| {
+                            ApiError::new(
+                                "invalid_argument",
+                                "Playback content_type must be a supported integer.",
+                            )
+                        })?;
+                    if !matches!(
+                        content_type,
+                        1 | 2 | 3 | 4 | 5 | 6 | 7 | 1000 | 1001 | 1002 | 1003 | 1004
+                    ) {
+                        return Err(ApiError::new(
+                            "invalid_argument",
+                            "Playback content_type is not supported.",
+                        ));
+                    }
+                    Some(content_type)
+                }
+            };
         let cap_map = get_field_compat(root_map, &["capabilities", "Capabilities"])
             .and_then(Value::as_object)
             .unwrap_or(root_map);
@@ -2157,7 +2182,11 @@ impl Client {
         let legacy_signer = FfiV103LegacySigner {
             signer: V103Signer::new(self.signature_backend()),
         };
-        let protocol = V103PlaybackProtocol::default().with_legacy_signer(&legacy_signer);
+        let mut protocol = V103PlaybackProtocol::default();
+        if let Some(content_type) = requested_content_type {
+            protocol = protocol.with_content_type(content_type);
+        }
+        let protocol = protocol.with_legacy_signer(&legacy_signer);
         let budget_limit = u32::try_from(self.runtime.resolved_config().playback_request_budget)
             .map_err(|_| {
                 ApiError::new(

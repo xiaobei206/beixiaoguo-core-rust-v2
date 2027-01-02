@@ -134,6 +134,7 @@ pub struct V103PlaybackProtocol<'a> {
     pub api_origin: String,
     pub device_type: String,
     pub content_type: i32,
+    content_type_explicit: bool,
     pub device_level: u32,
     legacy_signer: Option<&'a dyn V103LegacySigner>,
 }
@@ -157,6 +158,7 @@ impl<'a> V103PlaybackProtocol<'a> {
             api_origin: V103_PLAYBACK_DEFAULT_API_ORIGIN.to_owned(),
             device_type: "phone".to_owned(),
             content_type: 1,
+            content_type_explicit: false,
             device_level: 3,
             legacy_signer: None,
         }
@@ -179,12 +181,25 @@ impl<'a> V103PlaybackProtocol<'a> {
 
     pub fn with_content_type(mut self, content_type: i32) -> Self {
         self.content_type = content_type;
+        self.content_type_explicit = content_type != 0;
         self
     }
 
     pub fn with_device_level(mut self, device_level: u32) -> Self {
         self.device_level = device_level;
         self
+    }
+
+    fn single_attempt_content_type(&self, attempt: u8) -> i32 {
+        if self.content_type_explicit {
+            return self.effective_content_type();
+        }
+        match attempt {
+            1 => self.effective_content_type(),
+            2 => 1001,
+            3 => 1004,
+            _ => self.effective_content_type(),
+        }
     }
 
     fn effective_content_type(&self) -> i32 {
@@ -240,7 +255,7 @@ impl<'a> V103PlaybackProtocol<'a> {
                 ("GET", V103_PLAYBACK_VIDEO_TAB_PATH, Vec::new())
             }
             PlaybackRoute::SingleV5 => {
-                if attempt == 0 || attempt > 2 {
+                if attempt == 0 || attempt > 3 {
                     return Err(PlaybackError::InvalidArgument);
                 }
                 (
@@ -248,7 +263,7 @@ impl<'a> V103PlaybackProtocol<'a> {
                     V103_PLAYBACK_SINGLE_PATH,
                     gzip_json(&single_body(
                         episode_id,
-                        self.effective_content_type(),
+                        self.single_attempt_content_type(attempt),
                         self.device_level,
                     )?)?,
                 )
@@ -337,7 +352,10 @@ impl<P: V103PlaybackProfile> PlaybackProtocol<P> for V103PlaybackProtocol<'_> {
                 .origins()
                 .map(|origins| origins.len().min(u8::MAX as usize) as u8)
                 .unwrap_or(0),
-            PlaybackRoute::SingleV5 | PlaybackRoute::MultiV5 => 2,
+            PlaybackRoute::SingleV5 => {
+                if self.content_type_explicit { 2 } else { 3 }
+            }
+            PlaybackRoute::MultiV5 => 2,
             PlaybackRoute::DynamicV5 => 1,
             PlaybackRoute::NoSceneMultiV5 => {
                 if self.effective_content_type() == 1 {
@@ -544,7 +562,7 @@ fn single_body(
             "from_video_id": "",
             "need_all_video_definition": true,
             "need_mp4_align": false,
-            "source": 4,
+            "source": 2,
             "use_os_player": false,
             "use_server_dns": false,
             "video_platform": 3
@@ -1122,6 +1140,47 @@ mod tests {
         assert!(first.url.contains("app_name=novelread"));
         assert!(second.url.contains("app_name=novelread"));
         assert_eq!(first.signing, PlaybackSigningMode::V5);
+        Ok(())
+    }
+
+    #[test]
+    fn single_route_matches_official_source_and_bounded_content_type_fallbacks()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let protocol = V103PlaybackProtocol::new();
+        let profile = profile();
+        for (attempt, expected_content_type) in [(1, 1), (2, 1001), (3, 1004)] {
+            let request = protocol.build_playback_request(
+                PlaybackRoute::SingleV5,
+                "episode-captured-001",
+                attempt,
+                &profile,
+                1_800_000_000_000,
+            )?;
+            let body = gunzip(&request.body)?;
+            let value: Value = serde_json::from_slice(&body)?;
+            assert_eq!(
+                value.pointer("/biz_param/source").and_then(Value::as_i64),
+                Some(2)
+            );
+            assert_eq!(
+                value.get("content_type").and_then(Value::as_i64),
+                Some(expected_content_type)
+            );
+        }
+
+        let explicit = V103PlaybackProtocol::new().with_content_type(1001);
+        assert_eq!(explicit.max_route_attempts(PlaybackRoute::SingleV5, &profile), 2);
+        let request = explicit.build_playback_request(
+            PlaybackRoute::SingleV5,
+            "episode-captured-001",
+            1,
+            &profile,
+            1_800_000_000_000,
+        )?;
+        let body = gunzip(&request.body)?;
+        let value: Value = serde_json::from_slice(&body)?;
+        assert_eq!(value.get("content_type").and_then(Value::as_i64), Some(1001));
+        assert_eq!(value.pointer("/biz_param/source").and_then(Value::as_i64), Some(2));
         Ok(())
     }
 
